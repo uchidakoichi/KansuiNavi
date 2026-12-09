@@ -32,7 +32,13 @@
 - ★確定でも**橋の上には結び付けない**（`kansui.road_kansui`）。結び付けられない確定の点は要確認に落とす（東京 No.109）
 - 免責・出典は `index.json` の `roadKansuiCount` が 0 でないときだけ出す。★index.json は**同意画面より前**に読む
 
-## 住所・交差点名の検索（F-01・NK-12 決定 2026-09-28）
+## 住所・駅・施設・交差点名の検索（F-01・NK-12 決定 2026-09-28・★2026-12-10 見直し）
+
+- ★★2026-12-10（利用者判断）: SafeRoute（`~/Developer/SafeRoute`）と同じ方式に変えた。設計 `docs/superpowers/specs/2026-12-10-search-poi-address-design.md`
+  - 地名に**駅・バス停・主な施設**を足した（`kansui.place_kinds`）。出力は **`places.json.gz`**（圧縮前は 25MiB を超える。クライアントが先頭2バイトを見て戻す）
+  - **住所（番・番地まで）**は国土交通省の位置参照情報 R7 から `tools/build_addresses.py`（入力は `/Volumes/4TB/SafeRoute/raw/isj/R7`）→ `addr.json`・`addr/R7/`（`web/src/address.ts`）
+  - ★番・番地まで書いたときだけ、その市区町村の街区ファイルを取る → **どの市区町村かが配信元に届く**（ポリシー改定済み）
+  - 以下の「番地では探せない」は places.json.gz についての記述（経緯）
 
 - **OSM を同梱して端末内で引く**（`web/public/data/places.json`、`tools/build_places.py`）。外部のジオコーダを呼ばない
 - 町丁目・大字・地区と、名前の付いた信号交差点。行政区域（N03）で「都道府県 市区町村」を付ける

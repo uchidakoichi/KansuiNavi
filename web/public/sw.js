@@ -32,7 +32,7 @@
 //   `activate` で古いキャッシュごと消える。区画の中身（レイアウト・旗・
 //   幅員の狭さ）は版で変わるので、混ぜると**黙って古い値で経路を引く。**
 const SHELL_VERSION = "v7"; // アプリ本体（HTML / JS / CSS）
-const DATA_VERSION = "v25"; // data/*（index.json・区画ファイル・places.json）
+const DATA_VERSION = "v26"; // data/*（index.json・区画ファイル・places.json.gz・addr/）
 const TILES_VERSION = "v1"; // 地図タイル（実行時に溜まる）
 
 const SHELL = `kansui-n-shell-${SHELL_VERSION}`;
@@ -125,11 +125,13 @@ async function trim(cacheName, limit, drop, keep = () => false) {
 }
 
 /** 区画の間引きで消してはいけないもの（アプリの起動に要る） */
-// ★区画の上限で古い順に捨てるとき、捨てないもの: index.json と、住所検索の places.json（10.5MB）。
-//   places.json が捨てられると、オフラインで住所検索が使えなくなる（7回目のレビュー）
+// ★区画の上限で古い順に捨てるとき、捨てないもの: index.json と、検索の places.json.gz（約9MB）・
+//   addr.json・住所の町字の一覧 towns.json.gz（約2MB）。捨てられるとオフラインで検索が使えなくなる（7回目のレビュー）
+//   ★住所の街区のファイル（addr/<版>/b/）は区画と同じく古い順に捨ててよい（次に要るとき取り直す）
 const isIndex = (req) => {
   const p = new URL(req.url).pathname;
-  return p.endsWith("/data/index.json") || p.endsWith("/data/places.json");
+  return p.endsWith("/data/index.json") || p.endsWith("/data/places.json.gz") ||
+    p.endsWith("/data/addr.json") || p.endsWith("/towns.json.gz");
 };
 
 /** 先にキャッシュを返し、裏で取り直す。データの鮮度より起動の速さを優先する */
@@ -204,7 +206,9 @@ self.addEventListener("fetch", (e) => {
   if (url.origin === self.location.origin || url.origin === DATA_ORIGIN) {
     // ★区画ファイル。**版の中では中身が変わらない**のでキャッシュ優先。
     //   使ったものだけ溜まる＝先読みしない（F-11 の趣旨そのもの）。
-    if (url.pathname.includes("/data/mesh/")) {
+    // ★住所の版の置き場所（addr/<版>/）も中身が変わらない（版を変えるときは置き場所ごと変える）。
+    //   addr.json（今の版の名前）は下の staleWhileRevalidate
+    if (url.pathname.includes("/data/mesh/") || url.pathname.includes("/data/addr/")) {
       return e.respondWith(cacheFirst(req, DATA, () => trim(DATA, MESH_LIMIT, MESH_TRIM, isIndex)));
     }
     // ★`index.json` は毎回作り直されるので裏で取り直す。
