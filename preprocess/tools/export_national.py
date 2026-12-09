@@ -747,15 +747,17 @@ def main() -> int:
             (shutil.copytree if f.is_dir() else shutil.copy2)(f, tmp / f.name)
             print(f"  引き継いだ: {f.name}", flush=True)
         # ★住所検索は対象範囲（cover3）で絞っている。範囲が変わったら作り直しが要る（黙って古いまま配らない）
-        pl = tmp / "places.json"
+        # ★2026-12-10: places.json.gz（gzip）になった
+        pl = tmp / "places.json.gz"
         if pl.exists():
+            import gzip
             import hashlib
             import json
 
             want = hashlib.sha1(json.dumps(cover3, sort_keys=True).encode()).hexdigest()
-            got = json.loads(pl.read_text(encoding="utf-8")).get("cover3Hash")
+            got = json.loads(gzip.decompress(pl.read_bytes())).get("cover3Hash")
             if got != want:
-                print("  ★places.json は今と違う対象範囲で作られている。"
+                print("  ★places.json.gz は今と違う対象範囲で作られている。"
                       "`uv run python tools/build_places.py` で作り直すこと", flush=True)
     # ★入れ替え。消えた区画のファイルも一緒に消える（新しい置き場には今回の区画しか無い）
     old = OUT.with_name(OUT.name + ".old")

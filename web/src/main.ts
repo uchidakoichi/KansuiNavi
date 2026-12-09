@@ -34,6 +34,7 @@ import { meshBbox } from "./mesh";
 import { buildHazardList, fmtLen, hazardWhat, hazardWhere, type HazardKind } from "./hazards";
 import { drawProfile } from "./profile";
 import { loadPlaces, type Hit } from "./search";
+import { anorm, createAddressLoader, looksLikeAddress } from "./address";
 import type { RegionIndex } from "./meshgraph";
 import type { RouteResult } from "./router.worker";
 import type { Feature, FeatureCollection } from "geojson";
@@ -307,7 +308,7 @@ function wireHazards() {
       showCoverage(); // ★消すときも藤沢市の面を消す
       // ★配信の有無を出すレイヤだけ、市区町村を引くための地名データを読む
       if (!el.checked || (id !== "naisui" && id !== "hightide") || places) return;
-      loadPlaces(dataUrl("places.json"))
+      loadPlaces(dataUrl("places.json.gz"))
         .then((idx) => {
           places = idx;
           showCoverage();
@@ -395,13 +396,18 @@ function wireLocate() {
 }
 
 /**
- * F-01 住所・交差点名の検索。★データは検索欄に触れたときに初めて読む（→ search.ts）。
+ * F-01 地名・駅・バス停・施設・住所・交差点名の検索。★データは検索欄に触れたときに初めて読む（→ search.ts・address.ts）。
  * ★選んだ地点はタップと同じ扱い（onMapClick）。範囲の外・遠い道はワーカーが断る。
+ * ★2026-12-10: 数字を含む語は住所（位置参照情報）も引いて先に出す。含まない語は、地名で見つからなかったときだけ
+ *   住所（町の名前）を引く（SafeRoute と同じ）。
  */
+const MAX_SEARCH_HITS = 8;
+const loadAddresses = createAddressLoader(DATA_BASE);
+
 function wireSearch() {
   const input = $<HTMLInputElement>("search");
   const out = $("search-out");
-  const url = dataUrl("places.json");
+  const url = dataUrl("places.json.gz");
   let hits: Hit[] = [];
   const say = (html: string) => (out.innerHTML = `<p id="search-none">${html}</p>`);
 
@@ -410,7 +416,7 @@ function wireSearch() {
     out.innerHTML = "";
     hits = []; // ★古い候補を残さない（空の欄で Enter を押すと同じ地点をもう一度選んでいた）
     const role = !from || (from && to) ? "出発地" : "目的地";
-    handles.map.easeTo({ center: [h.lon, h.lat], zoom: Math.max(handles.map.getZoom(), 14) });
+    handles.map.easeTo({ center: [h.lon, h.lat], zoom: Math.max(handles.map.getZoom(), h.blockMissing ? 15 : 16) });
     onMapClick(h.lon, h.lat);
     if (role === "出発地") $("status").textContent = `${h.name}（${h.muni}）を出発地にしました。目的地を選んでください。`;
   };
@@ -422,36 +428,58 @@ function wireSearch() {
       hits = [];
       return;
     }
-    let idx;
+    if (!out.innerHTML) say("検索データを読み込んでいます…");
+    const addr = () => loadAddresses().then((ix) => ix.search(q));
+    setBusy("検索データを読み込んでいます（初回だけ・約9MB）…");
+    let pr: PromiseSettledResult<{ hits: Hit[]; more: boolean }>;
+    let ar: PromiseSettledResult<{ hits: Hit[]; more: boolean } | null>;
     try {
-      if (!out.innerHTML) say("検索データを読み込んでいます…");
-      setBusy("住所データを読み込んでいます（初回だけ・約3MB）…");
-      try {
-        idx = await loadPlaces(url);
-      } finally {
-        setBusy(null);
+      [pr, ar] = await Promise.allSettled([
+        loadPlaces(url).then((ix) => ix.search(q)),
+        looksLikeAddress(q) ? addr() : Promise.resolve(null),
+      ]);
+      if (ar.status === "fulfilled" && !ar.value && pr.status === "fulfilled" && !pr.value.hits.length) {
+        ar = await addr().then(
+          (value) => ({ status: "fulfilled", value }) as const,
+          (reason) => ({ status: "rejected", reason }) as const,
+        );
       }
-    } catch {
-      say("検索データを読み込めませんでした。通信の状態を確かめて、もう一度入力してください。");
-      return;
+    } finally {
+      setBusy(null);
     }
     if (input.value !== q) return; // ★読み込み中に入力が変わった。古い結果を出さない
-    const r = idx.search(q);
-    hits = r.hits;
+    const failed = [pr, ar].filter((r) => r.status === "rejected");
+    for (const r of failed) console.error("検索データ:", (r as PromiseRejectedResult).reason);
+    const p = pr.status === "fulfilled" ? pr.value : { hits: [], more: false };
+    const a = ar.status === "fulfilled" ? ar.value : null;
+    // ★住所の町字と同じ町丁目・大字（同じ名前・同じ市区町村）は住所の方だけ出す
+    const ah = a ? a.hits : [];
+    const sameMuni = (x: string, y: string) => anorm(x).endsWith(anorm(y).replace(/^.*?[都道府県]/, ""));
+    const dup = (h: Hit) =>
+      (h.kind === "町丁目" || h.kind === "大字") && ah.some((x) => anorm(x.name) === anorm(h.name) && sameMuni(x.muni, h.muni));
+    const all = [...ah, ...p.hits.filter((h) => !dup(h))];
+    hits = all.slice(0, MAX_SEARCH_HITS);
+    const more = all.length > MAX_SEARCH_HITS || p.more || !!a?.more;
     if (!hits.length) {
-      say(`該当がありません。<b>番地・よみがなでは探せません</b>。漢字で、町丁目・大字・交差点名を入力してください。
-        収録は OpenStreetMap にあるものだけです（${idx.size.toLocaleString()} 件）。`);
+      say(
+        failed.length
+          ? "検索データを読み込めませんでした。通信の状態を確かめて、もう一度入力してください。"
+          : `該当がありません。<b>よみがなでは探せません</b>。漢字で、住所（例: 藤沢市羽鳥5丁目2番）・駅名・施設名・交差点名を入力してください。
+        駅・施設は OpenStreetMap にあるものだけで、網羅していません。`,
+      );
       return;
     }
     out.innerHTML =
       hits
         .map(
           (h, i) =>
-            `<button role="option" data-i="${i}"><span>${esc(h.name)}<span class="mu">${esc(h.muni)}</span></span>` +
-            `<span class="k">${esc(h.kind)}</span></button>`,
+            `<button role="option" data-i="${i}"><span>${esc(h.name)}<span class="mu">${esc(h.muni)}` +
+            (h.blockMissing ? `。${esc(h.blockMissing)}番・番地は見つからないので、町の代表点` : "") +
+            `</span></span><span class="k">${esc(h.kind)}</span></button>`,
         )
         .join("") +
-      (r.more ? `<p id="search-none">ほかにも候補があります。市区町村名や丁目まで入力して絞り込んでください。</p>` : "");
+      (more ? `<p id="search-none">ほかにも候補があります。市区町村名や丁目まで入力して絞り込んでください。</p>` : "") +
+      (failed.length ? `<p id="search-none">一部の検索データを読み込めませんでした（通信の状態を確かめてください）。</p>` : "");
     for (const b of out.querySelectorAll<HTMLButtonElement>("button")) {
       b.onclick = () => pick(hits[Number(b.dataset.i)]);
     }
