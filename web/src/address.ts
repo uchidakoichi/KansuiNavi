@@ -249,5 +249,10 @@ export function createAddressLoader(base: string, fetchFn: FetchFn = (u) => fetc
   };
 }
 
-/** 住所らしい検索語か（数字を含む。漢数字は norm で数字になる） */
-export const looksLikeAddress = (q: string) => /\d/.test(anorm(q));
+/**
+ * 住所らしい検索語か。算用数字（全角を含む）を含むか、漢数字が丁目・番・号・地の前にあるとき。
+ * ★漢数字だけでは住所としない（2026-12-10 のレビュー）。「三条」「八王子」「一宮」で住所の大字が先に並び、
+ *   駅が候補から押し出されていた。漢数字だけの町の名前は、地名で見つからなかったときに住所を引く（main.ts）
+ */
+export const looksLikeAddress = (q: string) =>
+  /\d/.test(String(q ?? "").normalize("NFKC")) || /[〇一二三四五六七八九十]+\s*(?:丁目|番|号|地)/.test(q);

@@ -122,3 +122,10 @@ test("loader rejects a bad version name and retries after failures", async () =>
   await assert.rejects(load(), (e) => e instanceof DataError && e.key === "dataLoadFailed");
   assert.ok((await load()) instanceof AddressIndex);
 });
+
+test("kanji numerals alone (station or town names) do not trigger address search; next to 丁目・番・号・地 they do", () => {
+  for (const q of ["三条", "一宮", "八王子", "五反田", "十日町"]) assert.equal(looksLikeAddress(q), false, q);
+  for (const q of ["羽鳥五丁目", "藤沢市 羽鳥五丁目二番", "羽鳥一丁目", "辻堂元町二番地", "鵠沼海岸3-5", "鵠沼海岸３"]) {
+    assert.equal(looksLikeAddress(q), true, q);
+  }
+});
