@@ -14,8 +14,9 @@ python3 -c "import json;json.load(open('public/data/road_kansui.json'),parse_con
 STAGE=$(mktemp -d)
 trap 'rm -rf "$STAGE"' EXIT
 # ★コピーせずハードリンクで並べる（約590MB を複製しない）
-cp -al public/data "$STAGE/data" 2>/dev/null || cp -R public/data "$STAGE/data"
+cp -al public/data "$STAGE/data" 2>/dev/null || { rm -rf "$STAGE/data"; cp -R public/data "$STAGE/data"; }   # ★別ボリュームでは -al が途中で失敗し、残ったフォルダへ data/data と入れ子にコピーされる（2026-12-10）
 cp tools/data-site/_headers tools/data-site/robots.txt "$STAGE/"
+[ -f "$STAGE/data/index.json" ] && [ ! -e "$STAGE/data/data" ] || { echo "★並べたデータの形がおかしい"; exit 1; }
 echo "ファイル数: $(find "$STAGE" -type f | wc -l)（上限 20,000）"
 npx wrangler pages deploy "$STAGE" --project-name="$KANSUI_DATA_PROJECT" --branch="$BRANCH"
 echo "★確かめる: curl -sI https://$KANSUI_DATA_PROJECT.pages.dev/data/index.json | grep -i access-control"
