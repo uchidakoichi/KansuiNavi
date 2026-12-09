@@ -30,6 +30,7 @@ from shapely.geometry import Point
 from kansui import boundary as B
 from kansui.config import Config
 from kansui.mesh import mesh_code
+from kansui.place_kinds import BUS_STOP_KIND, POI_KINDS, POI_LABELS, STATION_KIND, display_name, poi_kind
 from kansui.region import N03_CITY, N03_CODE, N03_PREF
 
 INDEX = Path("../web/public/data/index.json")
@@ -89,6 +90,65 @@ def extract(pbf: Path, kinds: dict[str, str], signals: bool) -> pd.DataFrame:
                                        "lon": s.geometry.x.to_numpy(), "lat": s.geometry.y.to_numpy()}))
     return pd.concat(parts, ignore_index=True) if parts else pd.DataFrame(
         columns=["name", "kind", "lon", "lat"])
+
+
+#: PBF から取り出す駅・バス停・施設のタグ（キー → 値の一覧）。★値を絞る（highway・railway を丸ごと取ると道路・線路が全部来る）
+POI_FILTER: dict[str, list[str]] = {
+    "railway": ["station", "halt"],
+    "public_transport": ["station", "platform"],
+    "highway": ["bus_stop"],
+}
+for _k, _v, _ in POI_KINDS:
+    POI_FILTER.setdefault(_k, []).append(_v)
+POI_FILTER["amenity"].append("bus_station")
+#: poi_kind が見るタグ（列に出ていれば拾う。残りは tags の JSON から）
+_POI_TAGS = sorted(set(POI_FILTER) | {"train", "subway", "light_rail", "monorail", "tram", "bus"})
+
+
+def _tag_dicts(df: pd.DataFrame) -> list[dict]:
+    """行ごとのタグの dict。pyrosm は一部のタグを列に、残りを tags（JSON 文字列か dict）に入れる。"""
+    cols = [c for c in _POI_TAGS if c in df.columns]
+    out = []
+    for i, tags in enumerate(df["tags"] if "tags" in df.columns else [None] * len(df)):
+        d: dict = {}
+        if isinstance(tags, str) and tags:
+            try:
+                tags = json.loads(tags)
+            except ValueError:
+                tags = None
+        if isinstance(tags, dict):
+            d.update({k: v for k, v in tags.items() if isinstance(v, str)})
+        for c in cols:
+            v = df[c].iat[i]
+            if isinstance(v, str) and v:
+                d[c] = v
+        out.append(d)
+    return out
+
+
+def extract_poi(pbf: Path) -> pd.DataFrame:
+    """駅・バス停・主な施設（2026-12-10。SafeRoute と同じ種別。→ kansui.place_kinds）。
+
+    ★node と way（面は代表点）。relation は取らない（大きな公園の一部などが落ちる。網羅は保証しない）。
+    """
+    from pyrosm import OSM
+
+    osm = OSM(str(pbf))
+    g = osm.get_data_by_custom_criteria(
+        custom_filter=POI_FILTER, filter_type="keep",
+        tags_as_columns=_POI_TAGS + ["name"],
+        keep_nodes=True, keep_ways=True, keep_relations=False)
+    if g is None or not len(g):
+        return pd.DataFrame(columns=["name", "kind", "lon", "lat"])
+    g = g.assign(name=_names(g))
+    g = g[g["name"].notna() & g.geometry.notna()]
+    kind = pd.Series([poi_kind(t) for t in _tag_dicts(g)], index=g.index)
+    g = g[kind.notna()]
+    kind = kind[kind.notna()]
+    pt = _points(g)
+    names = [display_name(n.strip(), k) for n, k in zip(g["name"], kind, strict=True)]
+    return pd.DataFrame({"name": names, "kind": kind.to_numpy(),
+                         "lon": pt.x.to_numpy(), "lat": pt.y.to_numpy()})
 
 
 def municipalities(cfg, df: pd.DataFrame) -> tuple[pd.Series, pd.Series]:
@@ -174,7 +234,8 @@ def main() -> int:
                    for k in cfg.require("osm.extracts")})
     t0 = time.time()
     stamp = json.dumps([[p.name, p.stat().st_size] for p in pbfs] + [sorted(kinds.items()),
-                                                                     bool(pc["signals"])])
+                                                                     bool(pc["signals"]),
+                                                                     POI_FILTER])
     if RAW.exists() and RAW.with_suffix(".stamp").exists() \
             and RAW.with_suffix(".stamp").read_text(encoding="utf-8") == stamp:
         df = pd.read_parquet(RAW)
@@ -182,7 +243,8 @@ def main() -> int:
     else:
         parts = []
         for pbf in pbfs:
-            d = extract(pbf, kinds, bool(pc["signals"]))
+            d = pd.concat([extract(pbf, kinds, bool(pc["signals"])), extract_poi(pbf)],
+                          ignore_index=True)
             print(f"{pbf.name}: {len(d):,} 件（{time.time() - t0:.0f}秒）", flush=True)
             parts.append(d)
         df = pd.concat(parts, ignore_index=True)
@@ -207,7 +269,9 @@ def main() -> int:
         df = pd.concat([df[~sig], keep_sig], ignore_index=True)
     # ★並び順 = 検索結果の順。住所（藤沢版と同じく町丁目・大字・地区）を先に、交差点を後に。
     #   同じ種別の中は団体コード順（北から）。文字順だと「三重県」が先頭に来る
-    rank = {k: i for i, k in enumerate(list(kinds.values()) + ["交差点"])}
+    #   ★2026-12-10: 駅 → 住所 → 施設 → バス停 → 交差点（SafeRoute と同じ並び）
+    rank = {k: i for i, k in enumerate([STATION_KIND] + list(kinds.values()) + POI_LABELS
+                                       + [BUS_STOP_KIND, "交差点"])}
     df["_r"] = df["kind"].map(rank)
     df["_c"] = df["muni"].map(code_of)
     df = df.sort_values(["_r", "_c", "name"], kind="stable").reset_index(drop=True)
@@ -219,7 +283,8 @@ def main() -> int:
     import hashlib
 
     out = {
-        "version": 1,
+        # ★2: 駅・バス停・施設を足し、places.json.gz（gzip）にした（2026-12-10）
+        "version": 2,
         # ★どの対象範囲で絞ったか（書き出しが範囲の食い違いを警告する。→ export_national）
         "cover3Hash": hashlib.sha1(json.dumps(idx["cover3"], sort_keys=True).encode()).hexdigest(),
         "source": "OpenStreetMap contributors (ODbL)",
@@ -234,8 +299,12 @@ def main() -> int:
         "lat": np.rint(df["lat"].to_numpy() * 1e5).astype(np.int64).tolist(),
     }
     dst = cfg.resolve_path("places.out")
-    tmp = dst.with_suffix(".json.part")
-    tmp.write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    # ★圧縮前は 30MB を超え、Cloudflare Pages の1ファイル 25MiB を超える。gzip で配りクライアントで戻す
+    import gzip
+
+    tmp = dst.with_name(dst.name + ".part")
+    tmp.write_bytes(gzip.compress(json.dumps(out, ensure_ascii=False, separators=(",", ":")).encode(),
+                                  compresslevel=9, mtime=0))
     tmp.replace(dst)
     vc = df["kind"].value_counts().to_dict()
     print(f"\n★{len(df):,} 件（{vc}）／ 市区町村 {len(munis):,} → {dst}"
