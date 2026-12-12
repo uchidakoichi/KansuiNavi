@@ -35,7 +35,7 @@ import { buildHazardList, fmtLen, hazardWhat, hazardWhere, type HazardKind } fro
 import { drawProfile } from "./profile";
 import { loadPlaces, type Hit } from "./search";
 import { anorm, createAddressLoader, looksLikeAddress } from "./address";
-import { clearPoint, setPoint, slotForTap, swapPoints, type Point, type Points, type Slot } from "./points";
+import { setPoint, slotForTap, swapPoints, type Point, type Points, type Slot } from "./points";
 import { isDefault, loadSettings, saveSettings, type Settings } from "./settings";
 import { summaryRows } from "./summary";
 import type { RegionIndex } from "./meshgraph";
@@ -402,6 +402,7 @@ function renderPoints() {
   }
   $<HTMLButtonElement>("swap").disabled = !points.from && !points.to;
   document.body.classList.toggle("picking", !!pick);
+  clearTimeout(hintTimer); // 「地図で選ぶ」の案内を、前の案内のタイマーで消さない
   $("pick-prompt").textContent = pick ? `地図をタップして${SLOT_NAME[pick]}を選んでください` : "";
   $("pick-prompt").hidden = !pick;
   handles.setEnds({
@@ -526,8 +527,7 @@ function wireSearch(slot: Slot) {
     const q = input.value;
     const mine = ++seq;
     if (!q.trim()) {
-      reset();
-      if (points[slot]) applyPoints(clearPoint(points, slot)); // 欄を空にした＝その地点を消す
+      reset(); // ★欄を空にしても地点は消さない（打ち替えの途中でルートが消えないように）。欄を離れると名前が戻る
       return;
     }
     hits = []; // ★前の語の候補を Enter で選ばせない
@@ -618,11 +618,22 @@ function nudgeBusy() {
   el.classList.add("nudge");
 }
 
+/** 両方決まっているときのタップ。★ルートは変えず、変え方だけを少しの間出す */
+let hintTimer = 0;
+function hintTap() {
+  const el = $("pick-prompt");
+  el.textContent = "地点を変えるときは「地図で選ぶ」を押してください";
+  el.hidden = false;
+  clearTimeout(hintTimer);
+  hintTimer = window.setTimeout(() => (el.hidden = true), 2500);
+}
+
 function onMapClick(lon: number, lat: number) {
   if (!worker) return; // index.json を読み込み中（地図だけ先に出ている）
   if (busy) return nudgeBusy();
-  const { slot, restart } = slotForTap(points, pick);
-  applyPoints(setPoint(points, slot, { lon, lat, label: "地図で選んだ地点" }, restart));
+  const slot = slotForTap(points, pick);
+  if (!slot) return hintTap();
+  applyPoints(setPoint(points, slot, { lon, lat, label: "地図で選んだ地点" }));
 }
 
 /** ★ワーカーの初期化に失敗したときの案内。以後の経路の要求はワーカーへ送らず、これを出し直す */

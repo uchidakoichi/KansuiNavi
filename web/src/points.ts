@@ -11,21 +11,15 @@ export interface Point {
 export type Points = Record<Slot, Point | null>;
 
 /**
- * 地図のタップをどちらの欄に入れるか。
- * 「地図で選ぶ」の間（pick）はその欄だけ。ふだんは空いている欄から埋め、両方決まっていれば出発地からやり直す。
+ * 地図のタップをどの欄に入れるか。「地図で選ぶ」の間（pick）はその欄だけ。ふだんは空いている欄から埋める。
+ * ★両方決まっていれば null（何も変えない）。地図を動かすときの押し間違いで、ルートが消えていた（2026-12-12 利用者の指摘）
  */
-export function slotForTap(p: Points, pick: Slot | null): { slot: Slot; restart: boolean } {
-  if (pick) return { slot: pick, restart: false };
-  if (!p.from) return { slot: "from", restart: false };
-  if (!p.to) return { slot: "to", restart: false };
-  return { slot: "from", restart: true };
+export function slotForTap(p: Points, pick: Slot | null): Slot | null {
+  if (pick) return pick;
+  if (!p.from) return "from";
+  return p.to ? null : "to";
 }
 
-/** restart: もう片方を消してから入れる */
-export function setPoint(p: Points, slot: Slot, v: Point, restart = false): Points {
-  return { ...(restart ? { from: null, to: null } : p), [slot]: v };
-}
-
-export const clearPoint = (p: Points, slot: Slot): Points => ({ ...p, [slot]: null });
+export const setPoint = (p: Points, slot: Slot, v: Point): Points => ({ ...p, [slot]: v });
 
 export const swapPoints = (p: Points): Points => ({ from: p.to, to: p.from });
