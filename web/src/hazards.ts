@@ -11,7 +11,7 @@
  */
 
 import type { Feature, FeatureCollection, LineString } from "geojson";
-import { STATE } from "./state";
+import { STATE } from "./state.ts";
 
 /**
  * ★判定不能は理由で分ける（2026-09-27、大東諸島で「アンダーパス」と誤って出ていた）:

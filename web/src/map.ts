@@ -296,6 +296,8 @@ export interface MapHandles {
    */
   setPolygonOverlay(id: string, url: string, attribution: string, on: boolean): void;
   fit(bbox: [number, number, number, number]): void;
+  /** 経路の全体が入るように合わせる。topPx: 左上に重ねた要点の下端まで（その下に経路を入れる） */
+  fitRoute(lines: FeatureCollection[], topPx: number): void;
 }
 
 export function createMap(
@@ -378,5 +380,26 @@ export function createMap(
         ],
         { padding: 60, duration: 400 },
       ),
+    fitRoute: (fcs, topPx) => {
+      let w = Infinity, s = Infinity, e = -Infinity, n = -Infinity;
+      for (const f of fcs.flatMap((fc) => fc.features)) {
+        const g = f.geometry;
+        const pts = g.type === "LineString" ? g.coordinates : g.type === "MultiLineString" ? g.coordinates.flat() : [];
+        for (const [x, y] of pts) {
+          w = Math.min(w, x); e = Math.max(e, x); s = Math.min(s, y); n = Math.max(n, y);
+        }
+      }
+      if (w > e) return;
+      // 下は出典の高さを空ける。★余白が地図の高さを超えると MapLibre は何もしないので、合わせて6割までに縮める
+      const h = map.getContainer().clientHeight;
+      const attrib = map.getContainer().querySelector(".maplibregl-ctrl-bottom-right")?.clientHeight ?? 0;
+      const top = topPx + 20, bottom = attrib + 20;
+      const k = Math.min(1, (h * 0.6) / (top + bottom));
+      map.fitBounds([[w, s], [e, n]], {
+        padding: { top: top * k, bottom: bottom * k, left: 30, right: 50 },
+        maxZoom: 16,
+        duration: 400,
+      });
+    },
   };
 }
