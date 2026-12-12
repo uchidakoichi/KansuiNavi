@@ -35,6 +35,9 @@ import { buildHazardList, fmtLen, hazardWhat, hazardWhere, type HazardKind } fro
 import { drawProfile } from "./profile";
 import { loadPlaces, type Hit } from "./search";
 import { anorm, createAddressLoader, looksLikeAddress } from "./address";
+import { clearPoint, setPoint, slotForTap, swapPoints, type Point, type Points, type Slot } from "./points";
+import { isDefault, loadSettings, saveSettings, type Settings } from "./settings";
+import { summaryRows } from "./summary";
 import type { RegionIndex } from "./meshgraph";
 import type { RouteResult } from "./router.worker";
 import type { Feature, FeatureCollection } from "geojson";
@@ -64,9 +67,14 @@ function drawCoverage() {
 }
 let handles: MapHandles;
 let worker: Worker;
-let from: [number, number] | null = null;
-let to: [number, number] | null = null;
+let points: Points = { from: null, to: null };
+/** 「地図で選ぶ」を押した欄。次のタップをこの欄に入れる */
+let pick: Slot | null = null;
+const SLOTS: Slot[] = ["from", "to"];
+const SLOT_NAME: Record<Slot, string> = { from: "出発地", to: "目的地" };
 let reqId = 0;
+/** 次に経路が出たとき、全体が入るように地図を合わせ、パネルをつまみまで送るか（地点を決めたときだけ） */
+let reveal = false;
 /** 直近の経路の頂点（区画の枠を描くのに使う） */
 let lastMeshes = new Set<string>();
 
@@ -138,8 +146,8 @@ async function boot() {
 
   wireControls();
   wireHazards();
-  wireLocate();
-  wireSearch();
+  wirePoints();
+  for (const slot of SLOTS) wireSearch(slot);
   // ホーム画面から開いているときは追加の案内を出さない（navigator.standalone は iOS Safari 独自）
   const standalone = matchMedia("(display-mode: standalone)").matches ||
     (navigator as Navigator & { standalone?: boolean }).standalone === true;
@@ -162,7 +170,16 @@ async function boot() {
     d.append(sm, p);
     el.append(d);
   }
-  $("status").textContent = "地図を2回タップして、出発地と目的地を選びます。";
+  sayNext();
+}
+
+/** 次にすることの案内 */
+function sayNext() {
+  $("status").textContent =
+    !points.from && !points.to ? "上の欄か、地図を2回タップして、出発地と目的地を決めます。"
+    : !points.to ? "目的地を決めてください（地図のタップでも選べます）。"
+    : !points.from ? "出発地を決めてください（地図のタップでも選べます）。"
+    : "";
 }
 
 /**
@@ -184,47 +201,66 @@ function onMapError(message: string) {
     `<div>${esc(message)}</div></div>`;
 }
 
+function defaults(): Settings {
+  return { lambda: index.lambdaDefault, mu: index.muNarrowDefault, depth: index.calibratedDepthM, avoid: false };
+}
+
 function wireControls() {
   const lam = $<HTMLInputElement>("lambda");
-  lam.max = String(index.lambdaSteps.length - 1);
-  lam.value = String(index.lambdaSteps.indexOf(index.lambdaDefault));
   const mu = $<HTMLInputElement>("mu");
-  mu.value = String(index.muNarrowDefault);
   const depth = $<HTMLInputElement>("depth");
-  depth.value = String(index.calibratedDepthM);
-  // ★★入れた値がそのまま保たれたか**確かめる**。`step` が刻まれていると
-  //   ブラウザが近い目盛りへ丸め、**校正点を選べないまま黙って動く。**
-  //   2026-09-22 に実際にそうなっていた（1.407 → 1.40 ＝ 表示も「中」になる）。
-  if (Number(depth.value) !== index.calibratedDepthM) {
-    console.warn(
-      `雨の強さの既定が丸められた: ${index.calibratedDepthM} → ${depth.value}` +
-        "（input#depth の step を確認すること）",
-    );
-  }
+  const avoid = $<HTMLInputElement>("avoid");
+  lam.max = String(index.lambdaSteps.length - 1);
+  const apply = (v: Settings) => {
+    lam.value = String(index.lambdaSteps.indexOf(v.lambda));
+    mu.value = String(v.mu);
+    depth.value = String(v.depth);
+    avoid.checked = v.avoid;
+    // ★★入れた値がそのまま保たれたか**確かめる**。`step` が刻まれていると
+    //   ブラウザが近い目盛りへ丸め、**校正点を選べないまま黙って動く。**
+    //   2026-09-22 に実際にそうなっていた（1.407 → 1.40 ＝ 表示も「中」になる）。
+    if (Number(depth.value) !== v.depth) {
+      console.warn(
+        `雨の強さが丸められた: ${v.depth} → ${depth.value}` +
+          "（input#depth の step を確認すること）",
+      );
+    }
+  };
+  // ★前に変えた設定を戻す（2026-12-12）。覚えるのはつまみとチェックだけ（→ settings.ts）
+  apply(loadSettings(defaults(), index.lambdaSteps));
 
-  for (const el of [lam, mu, depth, $<HTMLInputElement>("avoid")]) {
-    el.addEventListener("change", () => {
-      showParams();
-      if (from && to) route();
-    });
+  const changed = () => {
+    saveSettings(settings());
+    showParams();
+    if (points.from && points.to) route();
+  };
+  for (const el of [lam, mu, depth, avoid]) {
+    el.addEventListener("change", changed);
     el.addEventListener("input", showParams);
   }
-  $("clear").addEventListener("click", () => {
-    // ★計算中に押されたら、その結果は捨てる（あとから経路が描かれないように）
-    reqId++;
-    setBusy(null);
-    from = to = null;
-    handles.setRoute({ type: "FeatureCollection", features: [] });
-    handles.setBaseline({ type: "FeatureCollection", features: [] });
-    handles.setOverlay({ type: "FeatureCollection", features: [] });
-    handles.setEnds({ type: "FeatureCollection", features: [] });
-    handles.focusSegment(null);
-    $("hazards").innerHTML = "";
-    hideProfile();
-    $("out").innerHTML = "";
-    $("status").textContent = "地図を2回タップして、出発地と目的地を選びます。";
+  $("params-reset").addEventListener("click", () => {
+    apply(defaults());
+    changed();
   });
   showParams();
+}
+
+/** 経路と結果を消す。★計算中なら、その結果も捨てる（あとから経路が描かれないように） */
+function clearResult() {
+  reqId++;
+  reveal = false;
+  setBusy(null);
+  const none: FeatureCollection = { type: "FeatureCollection", features: [] };
+  handles.setRoute(none);
+  handles.setBaseline(none);
+  handles.setOverlay(none);
+  handles.focusSegment(null);
+  $("hazards").innerHTML = "";
+  hideProfile();
+  $("out").innerHTML = "";
+  $("err").innerHTML = "";
+  $("stats").hidden = true;
+  $("map-summary").hidden = true;
 }
 
 /**
@@ -322,21 +358,74 @@ function wireHazards() {
   }
 }
 
-function params() {
+function settings(): Settings {
   return {
     lambda: index.lambdaSteps[Number($<HTMLInputElement>("lambda").value)],
     mu: Number($<HTMLInputElement>("mu").value),
     depth: Number($<HTMLInputElement>("depth").value),
-    avoidUnderpass: $<HTMLInputElement>("avoid").checked,
+    avoid: $<HTMLInputElement>("avoid").checked,
   };
 }
 
 function showParams() {
-  const p = params();
+  const p = settings();
   $("lambda-v").textContent = String(p.lambda);
   $("mu-v").textContent = p.mu.toFixed(1);
   // ★mm/h の目盛りにしない（校正点が1点しかなく、予報と誤読される）
   $("depth-v").textContent = p.depth >= index.calibratedDepthM ? "強" : p.depth > 0.6 ? "中" : "弱";
+  $("params-note").hidden = isDefault(p, defaults());
+}
+
+/** 地点を入れ替えたあとの画面。両方決まっていれば経路を計算する */
+function applyPoints(next: Points) {
+  points = next;
+  pick = null;
+  renderPoints();
+  clearResult();
+  sayNext();
+  if (points.from && points.to) {
+    reveal = true;
+    route();
+  }
+}
+
+function renderPoints() {
+  for (const slot of SLOTS) {
+    // ★書きかけの文字も、決まっている地点の名前に戻す（欄と地図の点が食い違わないように）
+    $<HTMLInputElement>(`search-${slot}`).value = points[slot]?.label ?? "";
+    $(`search-out-${slot}`).innerHTML = "";
+    const b = document.querySelector<HTMLButtonElement>(`#pt-${slot} .pt-pick`)!;
+    b.textContent = pick === slot ? "やめる" : "地図で選ぶ";
+    b.setAttribute("aria-pressed", String(pick === slot));
+  }
+  $<HTMLButtonElement>("swap").disabled = !points.from && !points.to;
+  document.body.classList.toggle("picking", !!pick);
+  $("pick-prompt").textContent = pick ? `地図をタップして${SLOT_NAME[pick]}を選んでください` : "";
+  $("pick-prompt").hidden = !pick;
+  handles.setEnds({
+    type: "FeatureCollection",
+    features: SLOTS.flatMap((kind): Feature[] => {
+      const p = points[kind];
+      return p ? [{ type: "Feature", properties: { kind }, geometry: { type: "Point", coordinates: [p.lon, p.lat] } }] : [];
+    }),
+  });
+}
+
+/** 出発地・目的地の欄のボタン（2026-12-12） */
+function wirePoints() {
+  for (const slot of SLOTS) {
+    document.querySelector<HTMLButtonElement>(`#pt-${slot} .pt-pick`)!.onclick = () => {
+      pick = pick === slot ? null : slot;
+      renderPoints();
+    };
+  }
+  $("swap").onclick = () => applyPoints(swapPoints(points));
+  $("clear").onclick = () => {
+    $("locate-msg").hidden = true;
+    applyPoints({ from: null, to: null });
+  };
+  renderPoints();
+  wireLocate();
 }
 
 /**
@@ -349,7 +438,7 @@ function showParams() {
  *   LAN の IP で開くと使えない。黙ってボタンを消さず、理由を出す。
  */
 function wireLocate() {
-  const btn = $<HTMLButtonElement>("locate");
+  const btns = SLOTS.map((slot) => [slot, document.querySelector<HTMLButtonElement>(`#pt-${slot} .pt-here`)!] as const);
   const msg = $("locate-msg");
   const say = (text: string, bad = false) => {
     msg.textContent = text;
@@ -357,16 +446,19 @@ function wireLocate() {
     msg.hidden = false;
   };
   if (!window.isSecureContext || !navigator.geolocation) {
+    for (const [, b] of btns) b.hidden = true;
     say("★現在地はこの開き方では使えません（位置情報は HTTPS で開いたときだけ使えます）。");
     return;
   }
-  btn.hidden = false;
-  btn.onclick = () => {
-    btn.disabled = true;
+  const enable = (on: boolean) => {
+    for (const [, b] of btns) b.disabled = !on;
+  };
+  for (const [slot, btn] of btns) btn.onclick = () => {
+    enable(false);
     say("現在地を取得しています…");
     navigator.geolocation.getCurrentPosition(
       (pos) => {
-        btn.disabled = false;
+        enable(true);
         const { longitude: lon, latitude: lat } = pos.coords;
         if (!getCoverage().contains(lon, lat)) {
           return say(
@@ -374,13 +466,11 @@ function wireLocate() {
             true,
           );
         }
-        const role = !from || (from && to) ? "出発地" : "目的地";
-        handles.map.easeTo({ center: [lon, lat], zoom: Math.max(handles.map.getZoom(), 14) });
-        onMapClick(lon, lat);
-        say(`現在地を${role}にしました。位置情報は端末内でのみ使い、送信していません。`);
+        choose(slot, { lon, lat, label: "現在地" }, 14);
+        say(`現在地を${SLOT_NAME[slot]}にしました。位置情報は端末内でのみ使い、送信していません。`);
       },
       (err) => {
-        btn.disabled = false;
+        enable(true);
         say(
           err.code === err.PERMISSION_DENIED
             ? "位置情報の利用が許可されていません。ブラウザの設定を確認してください。"
@@ -395,59 +485,64 @@ function wireLocate() {
   };
 }
 
+/** 検索・現在地で地点を決めた。地図をそこへ寄せてから入れる（両方決まれば、経路の全体に合わせ直す） */
+function choose(slot: Slot, p: Point, zoom: number) {
+  handles.map.easeTo({ center: [p.lon, p.lat], zoom: Math.max(handles.map.getZoom(), zoom) });
+  applyPoints(setPoint(points, slot, p));
+}
+
 /**
  * F-01 地名・駅・バス停・施設・住所・交差点名の検索。★データは検索欄に触れたときに初めて読む（→ search.ts・address.ts）。
- * ★選んだ地点はタップと同じ扱い（onMapClick）。範囲の外・遠い道はワーカーが断る。
+ * ★選ぶと、その欄の地点だけが変わる（2026-12-12）。範囲の外・遠い道はワーカーが断る。
  * ★2026-12-10: 数字を含む語は住所（位置参照情報）も引いて先に出す。含まない語は、地名で見つからなかったときだけ
  *   住所（町の名前）を引く（SafeRoute と同じ）。
  */
 const MAX_SEARCH_HITS = 8;
 const loadAddresses = createAddressLoader(DATA_BASE);
 
-function wireSearch() {
-  const input = $<HTMLInputElement>("search");
-  const out = $("search-out");
+function wireSearch(slot: Slot) {
+  const input = $<HTMLInputElement>(`search-${slot}`);
+  const out = $(`search-out-${slot}`);
   const url = dataUrl("places.json.gz");
   let hits: Hit[] = [];
-  const say = (html: string) => (out.innerHTML = `<p id="search-none">${html}</p>`);
-
-  const pick = (h: Hit) => {
-    input.value = "";
+  /** ★入力のたびに増やす。読み込み中に入力が変わった・候補を選んだあとに、古い結果を出さない */
+  let seq = 0;
+  const say = (html: string) => (out.innerHTML = `<p>${html}</p>`);
+  const reset = () => {
+    seq++;
+    hits = []; // ★古い候補を残さない（Enter を押すと前の候補をもう一度選んでしまう）
     out.innerHTML = "";
-    hits = []; // ★古い候補を残さない（空の欄で Enter を押すと同じ地点をもう一度選んでいた）
-    const role = !from || (from && to) ? "出発地" : "目的地";
-    handles.map.easeTo({ center: [h.lon, h.lat], zoom: Math.max(handles.map.getZoom(), h.blockMissing ? 15 : 16) });
-    onMapClick(h.lon, h.lat);
-    if (role === "出発地") $("status").textContent = `${h.name}（${h.muni}）を出発地にしました。目的地を選んでください。`;
+  };
+
+  const choosing = (h: Hit) => {
+    reset();
+    input.blur(); // 画面のキーボードを閉じて、地図を見えるようにする
+    choose(slot, { lon: h.lon, lat: h.lat, label: `${h.name}（${h.muni}）` }, h.blockMissing ? 15 : 16);
   };
 
   const render = async () => {
     const q = input.value;
+    const mine = ++seq;
     if (!q.trim()) {
-      out.innerHTML = "";
-      hits = [];
+      reset();
+      if (points[slot]) applyPoints(clearPoint(points, slot)); // 欄を空にした＝その地点を消す
       return;
     }
-    if (!out.innerHTML) say("検索データを読み込んでいます…");
+    hits = []; // ★前の語の候補を Enter で選ばせない
+    // ★地図の上の「処理中」は使わない（文字を入れるたびに点滅し、経路の計算中の表示も消していた）
+    if (!out.innerHTML) say("検索データを読み込んでいます（初回だけ・約9MB）…");
     const addr = () => loadAddresses().then((ix) => ix.search(q));
-    setBusy("検索データを読み込んでいます（初回だけ・約9MB）…");
-    let pr: PromiseSettledResult<{ hits: Hit[]; more: boolean }>;
-    let ar: PromiseSettledResult<{ hits: Hit[]; more: boolean } | null>;
-    try {
-      [pr, ar] = await Promise.allSettled([
-        loadPlaces(url).then((ix) => ix.search(q)),
-        looksLikeAddress(q) ? addr() : Promise.resolve(null),
-      ]);
-      if (ar.status === "fulfilled" && !ar.value && pr.status === "fulfilled" && !pr.value.hits.length) {
-        ar = await addr().then(
-          (value) => ({ status: "fulfilled", value }) as const,
-          (reason) => ({ status: "rejected", reason }) as const,
-        );
-      }
-    } finally {
-      setBusy(null);
+    let [pr, ar]: [
+      PromiseSettledResult<{ hits: Hit[]; more: boolean }>,
+      PromiseSettledResult<{ hits: Hit[]; more: boolean } | null>,
+    ] = await Promise.allSettled([
+      loadPlaces(url).then((ix) => ix.search(q)),
+      looksLikeAddress(q) ? addr() : Promise.resolve(null),
+    ]);
+    if (ar.status === "fulfilled" && !ar.value && pr.status === "fulfilled" && !pr.value.hits.length) {
+      [ar] = await Promise.allSettled([addr()]);
     }
-    if (input.value !== q) return; // ★読み込み中に入力が変わった。古い結果を出さない
+    if (mine !== seq || input.value !== q) return; // 入力が変わった・ほかの操作で地点が決まった
     const failed = [pr, ar].filter((r) => r.status === "rejected");
     for (const r of failed) console.error("検索データ:", (r as PromiseRejectedResult).reason);
     const p = pr.status === "fulfilled" ? pr.value : { hits: [], more: false };
@@ -478,24 +573,29 @@ function wireSearch() {
             `</span></span><span class="k">${esc(h.kind)}</span></button>`,
         )
         .join("") +
-      (more ? `<p id="search-none">ほかにも候補があります。市区町村名や丁目まで入力して絞り込んでください。</p>` : "") +
-      (failed.length ? `<p id="search-none">一部の検索データを読み込めませんでした（通信の状態を確かめてください）。</p>` : "");
+      (more ? `<p>ほかにも候補があります。市区町村名や丁目まで入力して絞り込んでください。</p>` : "") +
+      (failed.length ? `<p>一部の検索データを読み込めませんでした（通信の状態を確かめてください）。</p>` : "");
     for (const b of out.querySelectorAll<HTMLButtonElement>("button")) {
-      b.onclick = () => pick(hits[Number(b.dataset.i)]);
+      b.onclick = () => choosing(hits[Number(b.dataset.i)]);
     }
   };
 
   input.oninput = () => void render();
+  input.onfocus = () => input.select(); // 決めた地点の名前を、そのまま打ち替えられるように
+  input.onblur = () => {
+    // 候補を出していない書きかけは、決まっている地点の名前に戻す。候補が出ている間は残す（押せなくなるため）
+    if (!out.innerHTML) input.value = points[slot]?.label ?? "";
+  };
   input.onkeydown = (e) => {
     // ★日本語入力の変換を確定する Enter で候補を選ばない（Safari は確定後に keyCode 229 が来る）
     if (e.isComposing || e.keyCode === 229) return;
     if (e.key === "Enter" && input.value.trim() && hits.length) {
       e.preventDefault();
-      pick(hits[0]);
+      choosing(hits[0]);
     } else if (e.key === "Escape") {
-      input.value = "";
-      out.innerHTML = "";
-      hits = [];
+      e.preventDefault(); // ★ブラウザに欄を空にさせない（地点が消える）
+      reset();
+      input.value = points[slot]?.label ?? "";
     }
   };
 }
@@ -518,24 +618,8 @@ function nudgeBusy() {
 
 function onMapClick(lon: number, lat: number) {
   if (busy) return nudgeBusy();
-  if (!from || (from && to)) {
-    from = [lon, lat];
-    to = null;
-    $("status").textContent = "目的地をタップします。";
-  } else {
-    to = [lon, lat];
-  }
-  handles.setEnds({
-    type: "FeatureCollection",
-    features: ([["from", from], ["to", to]] as [string, [number, number] | null][])
-      .filter(([, p]) => p)
-      .map(([kind, p]) => ({
-        type: "Feature",
-        properties: { kind },
-        geometry: { type: "Point", coordinates: p as number[] },
-      })) as Feature[],
-  });
-  if (from && to) route();
+  const { slot, restart } = slotForTap(points, pick);
+  applyPoints(setPoint(points, slot, { lon, lat, label: "地図で選んだ地点" }, restart));
 }
 
 /** ★ワーカーの初期化に失敗したときの案内。以後の経路の要求はワーカーへ送らず、これを出し直す */
@@ -546,13 +630,37 @@ function route() {
   // ★初期化に失敗したワーカーへ送ると、汎用の null 参照エラーが返って案内を上書きしてしまう
   //   （2026-09-24 のレビューで指摘）
   if (initFailed) {
-    $("out").innerHTML = initFailed;
+    showError(initFailed);
     return;
   }
   const id = ++reqId;
   $("status").textContent = "経路を計算しています…";
   setBusy("経路を計算しています…");
-  worker.postMessage({ type: "route", id, from, to, ...params() });
+  $("map-summary").classList.add("stale"); // 前の結果が古いことを示す
+  const { avoid, ...p } = settings();
+  const { from, to } = points;
+  worker.postMessage({
+    type: "route", id, from: [from!.lon, from!.lat], to: [to!.lon, to!.lat], ...p, avoidUnderpass: avoid,
+  });
+}
+
+/** 経路を出せないとき。★パネルのどこを見ていても気づけるように、地図の上にも出す */
+function showError(html: string) {
+  clearResult();
+  $("err").innerHTML = html;
+  const box = $("map-summary");
+  box.textContent = "経路を出せませんでした（操作パネルの案内を見てください）";
+  box.classList.remove("stale");
+  box.hidden = false;
+  scrollPanelTo($("err"));
+}
+
+/** パネルの中だけを送る（scrollIntoView はページ全体まで動かすことがある） */
+function scrollPanelTo(el: HTMLElement) {
+  const panel = $("panel");
+  const top = el.getBoundingClientRect().top - panel.getBoundingClientRect().top + panel.scrollTop - 8;
+  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  panel.scrollTo({ top: Math.max(0, top), behavior: still ? "auto" : "smooth" });
 }
 
 function onWorker(ev: MessageEvent) {
@@ -569,7 +677,7 @@ function onWorker(ev: MessageEvent) {
     return;
   }
   if (m.type === "error") {
-    setBusy(null);
+    if (m.id !== undefined && m.id !== reqId) return; // 古い要求の失敗で、いまの計算を止めない
     $("status").textContent = "";
     // ★★アプリだけ新しく、データが以前の Service Worker のキャッシュのまま、という組み合わせ。
     //   データの形式を上げた直後に起きる（2026-09-24 に手元で実際に起きた）。
@@ -582,7 +690,7 @@ function onWorker(ev: MessageEvent) {
           "画面の「新しいデータに更新」を押してください。"
         : esc(m.message)) +
       "</div></div>";
-    $("out").innerHTML = html;
+    showError(html);
     // ★準備完了の前に届いたエラー＝初期化の失敗。以後の要求はワーカーへ送らない
     if (!workerReady) initFailed = html;
     if (stale) navigator.serviceWorker?.getRegistration().then((r) => r?.update()).catch(() => {});
@@ -594,20 +702,42 @@ function onWorker(ev: MessageEvent) {
   setBusy(null);
   $("status").textContent = "";
 
+  $("stats").hidden = !r.stats;
+  $("stats-out").innerHTML = statsHtml(r);
+
   if (!r.ok) {
-    handles.setRoute({ type: "FeatureCollection", features: [] });
-    handles.focusSegment(null);
-    $("hazards").innerHTML = "";
-    hideProfile();
-    $("out").innerHTML = `<div class="box alert"><b>経路が見つかりません</b><div>${esc(
-      r.reason ?? "",
-    )}</div></div>${statsHtml(r)}`;
+    showError(`<div class="box alert"><b>経路が見つかりません</b><div>${esc(r.reason ?? "")}</div></div>`);
     return;
   }
+  $("err").innerHTML = "";
   drawRoute(r);
-  $("out").innerHTML = summaryHtml(r) + statsHtml(r);
-  renderHazards(r);
+  $("out").innerHTML = summaryHtml(r);
+  showMapSummary(r, renderHazards(r));
   renderProfile(r);
+  if (reveal) {
+    reveal = false;
+    const over = $("map-over");
+    handles.fitRoute(
+      [r.geometry, r.baselineGeometry].filter(Boolean) as FeatureCollection[],
+      over.offsetTop + over.offsetHeight,
+    );
+    scrollPanelTo($("params"));
+  }
+}
+
+/** 結果の要点を地図の上に重ねる（2026-12-12） */
+function showMapSummary(r: RouteResult, found: { count: number; meters: number }) {
+  const box = $("map-summary");
+  box.innerHTML = summaryRows(r, found)
+    .map((x) => {
+      const ln = x.line
+        ? `<span class="ln ln-${x.line}" role="img" aria-label="${x.line === "route" ? "太い実線" : "灰色の破線"}"></span>`
+        : "";
+      return `<p>${ln}<b>${esc(x.name)}</b> ${esc(x.text)}</p>`;
+    })
+    .join("");
+  box.classList.remove("stale");
+  box.hidden = false;
 }
 
 /** F-03 ルート標高プロファイル。★標高が1点も無い経路では出さない */
@@ -647,15 +777,16 @@ const KIND_CLASS: Record<HazardKind, string> = {
  * ★件数を切ったことを隠さない。maxItems で頭を切ったら「ほか N か所」を必ず出す。
  * ★選ぶのは危険な順、並べるのは経路の順。
  * ★T-02: 一覧に出ていない区間が安全という意味にならないよう、末尾に断りを置く。
+ * 戻り値は注意地点の総数と長さの合計（地図の上の要点に出す）。
  */
-function renderHazards(r: RouteResult) {
+function renderHazards(r: RouteResult): { count: number; meters: number } {
   const el = $("hazards");
   handles.focusSegment(null);
   const cfg = index.hazardList;
   const fc = r.geometry as FeatureCollection | undefined;
   if (!cfg || !fc) {
     el.innerHTML = "";
-    return;
+    return { count: 0, meters: 0 };
   }
   const all = buildHazardList(fc, { mergeGapM: cfg.mergeGapM });
   if (!all.length) {
@@ -664,7 +795,7 @@ function renderHazards(r: RouteResult) {
        <p class="note">この雨の強さでは、経路上に該当する区間はありません。
        <b>該当が無いことは安全を意味しません。</b>
        地形データは排水管の能力を反映できず、アンダーパスも検出しきれていない可能性があります。</p>`;
-    return;
+    return { count: 0, meters: 0 };
   }
   const shown = all.slice(0, cfg.maxItems).sort((a, b) => a.fromM - b.fromM);
   const rows = shown
@@ -699,6 +830,7 @@ function renderHazards(r: RouteResult) {
       handles.focusSegment(shown[Number(b.dataset.i)].lines);
     };
   }
+  return { count: all.length, meters: all.reduce((a, h) => a + h.toM - h.fromM, 0) };
 }
 
 function drawRoute(r: RouteResult) {
@@ -808,7 +940,7 @@ const esc = (s: string) => s.replace(/[<>&]/g, (c) => ({ "<": "&lt;", ">": "&gt;
 
 boot().catch((err) => {
   $("status").textContent = "";
-  $("out").innerHTML = `<div class="box alert"><b>起動できません</b><div>${esc(
+  $("err").innerHTML = `<div class="box alert"><b>起動できません</b><div>${esc(
     String(err?.message ?? err),
   )}</div></div>`;
 });

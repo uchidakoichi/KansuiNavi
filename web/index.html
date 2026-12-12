@@ -36,33 +36,87 @@
       </div>
     </div>
 
-    <div id="map"></div>
+    <div id="mapwrap">
+      <div id="map"></div>
+      <!-- 地図の上に重ねる案内と結果の要点（2026-12-12）。★地図のタップを妨げない（CSS の pointer-events） -->
+      <div id="map-over">
+        <p id="pick-prompt" role="status" hidden></p>
+        <div id="map-summary" role="status" hidden></div>
+      </div>
+    </div>
     <!-- ★処理中の表示（2026-10-08）。外出先の遅い回線で「動いていない」と思って何度もタップされないよう、地図の上に出す -->
     <div id="busy" role="status" aria-live="polite" hidden><span class="spin" aria-hidden="true"></span><span id="busy-text"></span></div>
 
     <aside id="panel">
       <h1>冠水回避ルート検索<span class="tag">全国版・実証実験</span></h1>
-      <p id="region" class="note"></p>
+      <!-- F-09 ★利用者が押したときだけ新版へ交代する。勝手に切り替えない -->
+      <button id="update" class="btn primary" hidden>新しいデータに更新</button>
 
-      <div class="ctl">
+      <!-- F-01 出発地・目的地（2026-12-12: 欄を2つに分けてパネルの先頭へ）。
+           検索は NK-12: OSM を同梱して端末内で引く。外部のジオコーダを呼ばない（2026-12-10: 駅・バス停・施設と、番・番地までの住所）。
+           ★現在地は端末内でのみ使い、送信も保存もしない -->
+      <div id="points">
+        <div class="pt" id="pt-from">
+          <label for="search-from"><span class="pt-dot pt-dot-from" aria-hidden="true"></span>出発地</label>
+          <input id="search-from" type="search" autocomplete="off" enterkeyhint="search" placeholder="住所・駅・施設名（例: 藤沢駅）"
+            aria-label="出発地を住所・駅・バス停・施設・交差点名で探す" aria-controls="search-out-from" />
+          <button type="button" class="btn pt-here" aria-label="出発地を現在地にする">現在地</button>
+          <button type="button" class="btn pt-pick" aria-label="出発地を地図で選ぶ" aria-pressed="false">地図で選ぶ</button>
+          <div id="search-out-from" class="search-out" role="listbox" aria-label="出発地の候補"></div>
+        </div>
+        <div class="pt" id="pt-to">
+          <label for="search-to"><span class="pt-dot pt-dot-to" aria-hidden="true"></span>目的地</label>
+          <input id="search-to" type="search" autocomplete="off" enterkeyhint="search" placeholder="住所・駅・施設名（例: 藤沢駅）"
+            aria-label="目的地を住所・駅・バス停・施設・交差点名で探す" aria-controls="search-out-to" />
+          <button type="button" class="btn pt-here" aria-label="目的地を現在地にする">現在地</button>
+          <button type="button" class="btn pt-pick" aria-label="目的地を地図で選ぶ" aria-pressed="false">地図で選ぶ</button>
+          <div id="search-out-to" class="search-out" role="listbox" aria-label="目的地の候補"></div>
+        </div>
+        <div class="pt-btns">
+          <button type="button" id="swap" class="btn">入れ替える</button>
+          <button type="button" id="clear" class="btn">経路をやり直す</button>
+        </div>
+        <p id="locate-msg" class="note" role="status" hidden></p>
+      </div>
+
+      <p id="status" class="status" role="status"></p>
+      <!-- ★地図側の失敗をここに出す（真っ白のまま黙って壊れないように） -->
+      <div id="maperr"></div>
+      <!-- 経路を引けないとき・失敗したときの案内 -->
+      <div id="err"></div>
+
+      <div class="ctl" id="params">
         <label for="depth">雨の強さ<span id="depth-v"></span></label>
         <!-- ★★step を刻まない。校正点（湛水深 1.407m）は 0.05 刻みに乗らないので、
              既定値を入れると 1.40 に丸められ、**校正点そのものを選べなくなる**。
              表示も「強」ではなく「中」になっていた（2026-09-22 実機で確認）。
              ★この目盛りは mm/h ではなく相対表示なので、連続で差し支えない。 -->
         <input id="depth" type="range" min="0.2" max="2.0" step="any" />
+        <div class="ends" aria-hidden="true"><span>弱い</span><span>強い</span></div>
         <p class="note">★mm/h の目盛りにはしていません（校正点が1つしかなく、予報と誤読されるため）。</p>
 
         <label for="lambda">リスクをどれだけ避けるか<span id="lambda-v"></span></label>
         <input id="lambda" type="range" min="0" step="1" />
+        <div class="ends" aria-hidden="true"><span>速さを優先</span><span>リスクを避ける</span></div>
 
         <label for="mu">広い道を優先<span id="mu-v"></span></label>
         <input id="mu" type="range" min="0" max="4" step="0.5" />
+        <div class="ends" aria-hidden="true"><span>道幅を気にしない</span><span>広い道を優先</span></div>
         <p class="note">★上げるほど幹線を通ります。幹線ほど立体交差の下を通るため、<b>判定不能の通過が増えることがあります</b>。</p>
 
         <label class="chk"><input id="avoid" type="checkbox" />検出できたアンダーパスを除外する</label>
         <p class="note">ほかに道が無いとき（出発地・目的地がアンダーパスの向こうにしか出られない場所など）だけ通り、その数を表示します。</p>
+        <!-- ★前に変えた設定のまま使っていることに気づけるように（弱い雨のまま使うと、色の付く道が減る） -->
+        <p id="params-note" class="note" hidden>既定と違う設定です（この端末に覚えています）。
+          <button type="button" id="params-reset" class="btn small">既定に戻す</button></p>
       </div>
+
+      <div id="out"></div>
+      <!-- F-08 経路上の注意地点 -->
+      <div id="hazards"></div>
+      <!-- F-03 経路の標高プロファイル -->
+      <canvas id="profile" height="150" hidden></canvas>
+      <p id="profile-note" class="note" hidden></p>
 
       <!-- 浸水想定区域の重ね表示（2026-10-11）。★既定は出さない（押したときだけハザードマップポータルのタイルを取る）。
            ★経路の計算には使わない。★配信されていない場所ではその旨を出す（空白を「安全」と読ませない） -->
@@ -114,18 +168,8 @@
           土砂災害警戒区域等: 「国土数値情報 土砂災害警戒区域データ（令和7年度）」〈国土交通省〉をもとに国土地理院が加工）。凡例も同サイトのもの。</p>
       </div>
 
-      <!-- F-09 ★利用者が押したときだけ新版へ交代する。勝手に切り替えない -->
-      <button id="update" class="btn primary" hidden>新しいデータに更新</button>
-      <!-- ★オフラインが使えない環境ではその旨を出す（黙って機能を落とさない） -->
-      <p id="swnote" class="note" hidden></p>
-
-      <!-- F-01 住所・駅・施設・交差点名の検索（NK-12: OSM を同梱して端末内で引く。外部のジオコーダを呼ばない。
-           2026-12-10: 駅・バス停・施設と、位置参照情報による番・番地までの住所を追加） -->
-      <div id="search-wrap">
-        <input id="search" type="search" autocomplete="off"
-          placeholder="住所・駅・施設名で探す（例: 藤沢市羽鳥5丁目2番、藤沢駅）"
-          aria-label="住所・駅・バス停・施設・交差点名で探す" aria-controls="search-out" />
-        <div id="search-out" role="listbox"></div>
+      <details class="legend">
+        <summary>検索で探せるもの</summary>
         <p class="note">住所（番・番地まで）、駅・バス停・主な施設、信号交差点名で探せます（<b>よみがなでは探せません</b>）。
           同じ名前が多いときは市区町村名を前に付けてください。
           番・番地は都市計画区域のあたりだけで、無いところは町の代表点を示します。
@@ -133,22 +177,14 @@
           入力内容は送信しません（番・番地まで探すときは、どの市区町村かだけが配信元に届きます）。
           出典: © OpenStreetMap contributors ／ 住所は「位置参照情報ダウンロードサービス」（国土交通省）を加工して作成 ／
           市区町村名は「国土数値情報（行政区域データ）」（国土交通省）を加工して作成</p>
-      </div>
-
-      <!-- F-01 現在地。★位置情報は端末内でのみ使い、送信も保存もしない -->
-      <button id="locate" class="btn" hidden>現在地を使う</button>
-      <p id="locate-msg" class="note" role="status" hidden></p>
-
-      <p id="status" class="status"></p>
-      <!-- ★地図側の失敗をここに出す（真っ白のまま黙って壊れないように） -->
-      <div id="maperr"></div>
-      <div id="out"></div>
-      <!-- F-08 経路上の注意地点 -->
-      <div id="hazards"></div>
-      <!-- F-03 経路の標高プロファイル -->
-      <canvas id="profile" height="150" hidden></canvas>
-      <p id="profile-note" class="note" hidden></p>
-      <button id="clear" class="btn">経路をやり直す</button>
+      </details>
+      <details class="legend" id="stats" hidden>
+        <summary>実測（読み込んだ量と計算の時間）</summary>
+        <div id="stats-out"></div>
+      </details>
+      <p id="region" class="note"></p>
+      <!-- ★オフラインが使えない環境ではその旨を出す（黙って機能を落とさない） -->
+      <p id="swnote" class="note" hidden></p>
 
       <!-- 考え方・計算方法の解説（public/guide.html。外部のフォント・スクリプトを読まない） -->
       <p class="note"><a href="guide.html" target="_blank" rel="noopener">このアプリの考え方と計算方法（詳しい説明）</a></p>
@@ -252,10 +288,10 @@
         <p><b>1. 運営者が取得する情報</b><br />
           運営者は、本アプリを通じて利用者の個人情報を取得・保存しません。アクセス解析の仕組みも入れていません。</p>
         <p><b>2. 端末の中だけで扱う情報</b><br />
-          出発地・目的地、現在地（「現在地を使う」を押したときだけ取得し、保存しません）、
+          出発地・目的地、現在地（「現在地」を押したときだけ取得し、保存しません）、
           検索欄に入力した内容は、端末の中だけで扱い、運営者を含む外部へ送信しません。</p>
         <p><b>3. 端末に保存する情報</b><br />
-          免責事項に同意したことの記録と、一度読み込んだ道路データ・地図の画像（オフラインで使うため）を端末に保存します。
+          免責事項に同意したことの記録、つまみ（雨の強さ・リスクをどれだけ避けるか・広い道を優先）とアンダーパスを除外するかの設定、一度読み込んだ道路データ・地図の画像（オフラインで使うため）を端末に保存します。
           ブラウザのサイトデータを消去すると削除されます。</p>
         <p><b>4. 外部のサーバへの通信</b><br />
           動作のために次の通信を行います。ブラウザの仕組み上、<b>利用者の IP アドレス、閲覧した地図の範囲、
@@ -270,7 +306,7 @@
         <p><b>5. 改定</b><br />必要に応じて改定し、本アプリ内に掲示します。外部へ情報を送る機能を追加するときは、その前に改定します。</p>
         <p><b>6. お問い合わせ</b><br />X（旧 Twitter）のダイレクトメッセージ:
           <a href="https://x.com/uchidakoichi" target="_blank" rel="noopener">@uchidakoichi</a></p>
-        <p class="note">制定日: 2026年10月7日 ／ 改定日: 2026年10月11日（浸水想定区域・土砂災害警戒区域等の重ね表示を追加）、2026年12月10日（住所を番・番地まで探すときの市区町村データの取得を追加）</p>
+        <p class="note">制定日: 2026年10月7日 ／ 改定日: 2026年10月11日（浸水想定区域・土砂災害警戒区域等の重ね表示を追加）、2026年12月10日（住所を番・番地まで探すときの市区町村データの取得を追加）、2026年12月12日（端末に保存する情報に、つまみの設定を追加）</p>
       </details>
     </aside>
 
