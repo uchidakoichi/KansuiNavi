@@ -122,6 +122,13 @@ curl -s https://<site>/sw.js | grep -o 'DATA_VERSION = "[^"]*"'
 ```
 - ★新しいプロジェクトを作ったら、**Metrics → Web 分析を無効にしてから**デプロイする（T-24 の解決手順）
 
+## データの自動更新（2026-12-13〜）
+
+- ★この Mac が3か月に1回、夜に作り直して検査し、合格したときだけ kansui-data へ公開する（launchd `jp.local.kansui-data-update`）。
+  手順・守り・止まる条件は **`docs/データの自動更新.md`**。作業場所は `/Volumes/4TB/KansuiAuto/`
+- ★**配信中のデータの正は `/Volumes/4TB/KansuiAuto/live`**。このフォルダの `web/public/data` は古いことがある
+- ★中身の差し替えだけなら `DATA_VERSION` は上げない（区画の URL に `builtAt` が付く）。形式を変えたときは従来どおり上げる
+
 ## 全国版の落とし穴
 
 ### N-01 規模が桁違いに変わったら、自主基準とデータ源を見直す ★約1か月を無駄にしかけた

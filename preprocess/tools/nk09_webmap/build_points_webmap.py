@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import csv
 import json
+import os
 import re
 import sys
 from collections import Counter
@@ -32,7 +33,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import locate_pdfs as LP  # noqa: E402
 
-OUT = ROOT / "data/manual/road_kansui_points.csv"
+#: ★自動更新は作業場所の表に書く（git の表は手作業の元として残す）
+OUT = Path(os.environ.get("NK09_POINTS_CSV", ROOT / "data/manual/road_kansui_points.csv"))
 BUREAU = {"北海道": "国土交通省 北海道開発局", "東北": "国土交通省 東北地方整備局", "北陸": "国土交通省 北陸地方整備局", "中部": "国土交通省 中部地方整備局",
           "近畿": "国土交通省 近畿地方整備局", "中国": "国土交通省 中国地方整備局", "四国": "国土交通省 四国地方整備局",
           "九州": "国土交通省 九州地方整備局", "沖縄": "内閣府 沖縄総合事務局"}
@@ -40,8 +42,6 @@ UNCERTAIN_R = 150     # 市区町村が合わない・PDF が無い点の円の�
 
 
 def main() -> int:
-    import os
-
     os.chdir(ROOT)
     from kansui.config import Config
     from build_places import municipalities
@@ -49,7 +49,12 @@ def main() -> int:
 
     cfg = Config.load()
     kml = json.load(open(ROOT / "data/raw/nk09_webmap/kml_points.json"))
-    inv = json.load(open(ROOT / "data/manual/nk09_webmap_inventory.json"))
+    inv = json.load(open(LP.INV))
+
+    def got(bureau: str) -> str:
+        """その局のデータを取った日（inventory の fetched。無ければ最初の取得日）"""
+        y, m, d = (int(x) for x in inv.get(bureau, {}).get("fetched", "2026-10-03").split("-"))
+        return f"{y}年{m}月{d}日 取得"
     url_of = {Path(u).name: u for v in inv.values() for u in v.get("pdfs", [])}
     M, by_muni = LP.load_places()
     df = pd.DataFrame(kml)
@@ -128,7 +133,7 @@ def main() -> int:
             route=" ".join(x for x in (rec.get("kind") or "", route) if x), place=" ".join(x for x in (at, rec.get("district") or "", fac) if x),
             manager=rec.get("id", "") and f"管理番号 {rec['id']}",
             src_title="道路防災情報Webマップ 冠水想定箇所 説明表", src_publisher=BUREAU.get(r["bureau"], r["bureau"]),
-            src_date="2026年10月3日 取得", src_url="" if broken else url_of.get(pdf, ""), check_page=1,
+            src_date=got(r["bureau"]), src_url="" if broken else url_of.get(pdf, ""), check_page=1,
             check_hint=(why if broken else "説明表の「位置図」" + (f"（{why}）" if why else "")),
             method="整備局の道路防災情報Webマップの位置（KML）"))
     # ★B1（2026-10-07 利用者判断）: どの点からもリンクされない PDF ＝座標が公表されていない箇所。
@@ -145,7 +150,7 @@ def main() -> int:
                   or (rec.get("id") or Path(f).stem),
             manager=rec.get("id", "") and f"管理番号 {rec['id']}",
             src_title="道路防災情報Webマップ 冠水想定箇所 説明表", src_publisher=BUREAU.get(bureau, bureau),
-            src_date="2026年10月3日 取得", src_url=url_of[f], check_page=1,
+            src_date=got(bureau), src_url=url_of[f], check_page=1,
             check_hint="説明表の「位置図」（座標が公表されていない箇所）",
             method="整備局の道路防災情報Webマップ（説明表のみ・座標の公表なし）"))
     print("付け替えた点", len(relinked), "／ リンク違いで説明表を出さない点", sum(1 for r in rows if "重複" in r["check_hint"]))

@@ -16,6 +16,7 @@
  *   絶対ルール8 免責に同意を取る ／ T-02 表示のない区域にもリスクがある
  */
 
+import type { DataSources } from "./data-version";
 import { loadRoadKansui } from "./roadkansui";
 import { DATA_BASE, dataUrl } from "./data-base";
 import { createMap, STATE, type HazardKey, type MapHandles } from "./map";
@@ -23,9 +24,9 @@ import {
   HIGHTIDE_PREFS,
   LANDLOCKED_PREFS,
   NAISUI_EXTRA,
-  NAISUI_MUNIS,
-  NAISUI_SOURCE_DATE,
+  naisui,
   naisuiCovered,
+  setNaisui,
   naisuiExtraFor,
 } from "./hazard-coverage";
 import { registerServiceWorker } from "./sw-register";
@@ -130,6 +131,8 @@ async function boot() {
   const res = await fetch(dataUrl("index.json"));
   if (!res.ok) throw new Error(`index.json が取得できません: ${res.status}`);
   index = await res.json();
+  const extra = index as unknown as { naisui?: Parameters<typeof setNaisui>[0]; sources?: DataSources };
+  setNaisui(extra.naisui);
   const rkCount = (index as { roadKansuiCount?: number }).roadKansuiCount ?? 0;
   if (rkCount) for (const el of document.querySelectorAll<HTMLElement>(".nk09")) el.hidden = false;
 
@@ -171,6 +174,12 @@ async function boot() {
     p.textContent = `${index.regionLabel ?? index.region}`;
     d.append(sm, p);
     el.append(d);
+    // ★データがいつの時点のものか（自動更新が止まっていても気づけるように出す）
+    if (extra.sources?.length) {
+      const s = document.createElement("div");
+      s.textContent = `データの時点: ${extra.sources.map((x) => `${x.label} ${x.date}`).join(" ／ ")}`;
+      el.append(s);
+    }
   }
   sayNext();
 }
@@ -271,7 +280,7 @@ function clearResult() {
  *   市区町村は places.json の最寄りの地名から引く（面は持っていないので、境の近くでは隣を返すことがある）。
  */
 function wireHazards() {
-  $("naisui-n").textContent = `${NAISUI_MUNIS.length} 市町村・${NAISUI_SOURCE_DATE}時点`;
+  $("naisui-n").textContent = `${naisui.munis.length} 市町村・${naisui.date}時点`;
   const cov = $("naisui-cov");
   const tcov = $("hightide-cov");
   let places: Awaited<ReturnType<typeof loadPlaces>> | null = null;
