@@ -736,9 +736,13 @@ function showMapSummary(r: RouteResult, found: { count: number; meters: number }
       const ln = x.line
         ? `<span class="ln ln-${x.line}" role="img" aria-label="${x.line === "route" ? "太い実線" : "灰色の破線"}"></span>`
         : "";
-      return `<p>${ln}<b>${esc(x.name)}</b> ${esc(x.text)}</p>`;
+      const body = `${ln}<b>${esc(x.name)}</b> ${esc(x.text)}`;
+      return x.list ? `<button type="button" id="to-hazards">${body}<span class="go">一覧 ▼</span></button>` : `<p>${body}</p>`;
     })
     .join("");
+  // ★一覧はつまみより下にあり、ルートが出るとつまみまで送るので、そのままでは一覧に気づけない（2026-12-12 利用者の指摘）
+  const go = document.getElementById("to-hazards");
+  if (go) go.onclick = () => scrollPanelTo($("hazards"));
   box.classList.remove("stale");
   box.hidden = false;
 }
@@ -879,7 +883,7 @@ function summaryHtml(r: RouteResult): string {
   if ((r.unavoidable ?? 0) > 0) {
     html +=
       `<div class="warn">★アンダーパス・冠水想定箇所を<b>避けられない区間を ${r.unavoidable} か所</b>通ります。` +
-      `ほかに道が無いためです（出発地・目的地のすぐ近くに多い）。下の「経路上の注意地点」で場所を確かめてください。</div>`;
+      `ほかに道が無いためです（出発地・目的地のすぐ近くに多い）。上の「経路上の注意地点」で場所を確かめてください。</div>`;
   }
   if (r.baselineSeconds && r.baselineSeconds > 0) {
     const ratio = r.seconds! / r.baselineSeconds;
