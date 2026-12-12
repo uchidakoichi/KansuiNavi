@@ -13,7 +13,6 @@
 
 import { Popup, type Map as MLMap } from "maplibre-gl";
 import type { Feature, FeatureCollection, Polygon } from "geojson";
-import { ROAD_KANSUI_ATTRIB } from "./map";
 import { dataUrl } from "./data-base";
 
 interface Src { title: string; publisher: string; date: string; url: string; page: number; hint: string }
@@ -115,9 +114,9 @@ export async function loadRoadKansui(map: MLMap, listEl: HTMLElement): Promise<v
       .filter((it) => it.tier === "uncertain")
       .map((it) => ({ type: "Feature", properties: { id: it.id }, geometry: { type: "Point", coordinates: [it.lon!, it.lat!] } })),
   };
-  map.addSource("rk-points", { type: "geojson", data: pts, attribution: ROAD_KANSUI_ATTRIB });
+  map.addSource("rk-points", { type: "geojson", data: pts });
   map.addSource("rk-centers", { type: "geojson", data: centers });
-  map.addSource("rk-circles", { type: "geojson", data: circles, attribution: ROAD_KANSUI_ATTRIB });
+  map.addSource("rk-circles", { type: "geojson", data: circles });
   map.addLayer({ id: "rk-uncertain-fill", type: "fill", source: "rk-circles",
     paint: { "fill-color": COLOR, "fill-opacity": 0.08 } });
   // ★色だけで区別しない: 未確認は破線の円、確定は白縁の点

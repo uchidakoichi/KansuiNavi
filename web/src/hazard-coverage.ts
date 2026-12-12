@@ -108,7 +108,6 @@ export interface NaisuiExtra {
   file: string;
   /** 範囲 [西, 南, 東, 北]。地図がここに掛かったときだけ読む */
   bbox: [number, number, number, number];
-  attribution: string;
   source: string;
 }
 export const NAISUI_EXTRA: NaisuiExtra[] = [
@@ -117,7 +116,6 @@ export const NAISUI_EXTRA: NaisuiExtra[] = [
     muni: "藤沢市",
     file: "naisui_fujisawa.json",
     bbox: [139.3963, 35.2983, 139.5162, 35.4288],
-    attribution: "内水浸水想定区域（藤沢市）: 3D都市モデル（Project PLATEAU）藤沢市（国土交通省）を加工して作成",
     source: "藤沢市 雨水出水浸水想定区域図（藤沢市告示第47号・想定最大規模 1時間153mm）。3D都市モデル（Project PLATEAU）藤沢市（国土交通省）を加工して作成",
   },
 ];

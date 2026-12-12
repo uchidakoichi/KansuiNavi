@@ -290,7 +290,7 @@ function wireHazards() {
     const b = handles.map.getBounds();
     for (const x of NAISUI_EXTRA) {
       const hit = on("naisui") && b.getWest() < x.bbox[2] && b.getEast() > x.bbox[0] && b.getSouth() < x.bbox[3] && b.getNorth() > x.bbox[1];
-      handles.setPolygonOverlay(`naisui-x-${x.muni}`, dataUrl(x.file), x.attribution, hit);
+      handles.setPolygonOverlay(`naisui-x-${x.muni}`, dataUrl(x.file), hit);
     }
   };
   /** 地図の中心の市区町村（分からなければ null）。★配信の有無を出すときにだけ使う */
