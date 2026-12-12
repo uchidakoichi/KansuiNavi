@@ -27,6 +27,7 @@ import os
 import shutil
 import sys
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 
 import numpy as np
@@ -721,6 +722,10 @@ def main() -> int:
         "narrowSource": "gsi_rnkwidth",
         # ★連結性の実測（誇張しない。UI の文言の根拠にする）
         "connectivity": conn,
+        # ★データの版。クライアントは区画の URL に付ける（古い保存分と混ぜない。2026-12-13）
+        "builtAt": datetime.now().strftime("%Y%m%dT%H%M%S"),
+        # 元データの時点と内水の配信市町村（自動更新が渡す。無ければ出さない）
+        **{k: v for k in ("sources", "naisui") if (v := cfg.get(f"national.{k}"))},
     })
     meshes = res["meshes"]
     print(f"\n★区画 {len(meshes)} 枚 / 道路名 {res['names']:,} 種", flush=True)

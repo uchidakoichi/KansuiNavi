@@ -21,6 +21,7 @@
 // ★版は用途ごとに分ける。まとめて上げると、データを差し替えただけで
 //   利用者の地図タイル（最大900枚）まで捨てさせることになる。
 //
+// ★2026-12-13: **データの中身を差し替えるだけなら上げなくてよい**（区画の URL に index.json の builtAt が付く）。
 // ★**配布データの構造を変えたら DATA_VERSION を上げる。**
 //   `data/index.json` は staleWhileRevalidate なので、上げないと
 //   **新しいアプリ本体と古い index.json が1回ぶん噛み合う。**
@@ -58,6 +59,11 @@ const TILE_TRIM = 120;
  */
 const MESH_LIMIT = 120;
 const MESH_TRIM = 20;
+
+/** これより古いタイルは、まず出してから裏で取り直す［ms］（2026-12-13。それまでは一度見た所が古いままだった） */
+const TILE_MAX_AGE = 30 * 86_400_000;
+/** index.json の応答をこれ以上待たない［ms］（保存済みがあるとき） */
+const INDEX_WAIT = 4000;
 
 /** タイル配信元。ここに無いホストは素通しする（勝手に溜め込まない） */
 const TILE_HOSTS = new Set(["cyberjapandata.gsi.go.jp"]);
@@ -151,6 +157,58 @@ const isIndex = (req) => {
     p.endsWith("/data/addr.json") || p.endsWith("/towns.json.gz");
 };
 
+/**
+ * index.json 用。新しいものを先に取りに行き、だめなとき・遅すぎるときは保存済みを返す。
+ * ★データだけを自動で差し替えるので（2026-12-13）、古い index.json で新しい区画を読む回を作らない。
+ */
+async function networkFirst(e, cacheName, waitMs) {
+  const c = await caches.open(cacheName);
+  const net = fetch(e.request)
+    .then(async (res) => {
+      if (cacheable(res)) await c.put(e.request, res.clone()).catch(() => {});
+      return res;
+    })
+    .catch(() => null);
+  e.waitUntil(net);
+  const hit = await c.match(e.request);
+  const res = await (hit ? Promise.race([net, new Promise((r) => setTimeout(() => r(null), waitMs))]) : net);
+  if (res && (res.ok || !hit)) return res;
+  return hit ?? new Response("オフラインのため取得できません", { status: 504 });
+}
+
+/** 保存した時刻を付けた写し。★別オリジンの応答では Date ヘッダが読めないので自分で付ける */
+async function stamped(res) {
+  const headers = new Headers(res.headers);
+  headers.set("x-saved-at", String(Date.now()));
+  return new Response(await res.blob(), { status: res.status, headers });
+}
+
+/** 地図タイル: 保存済みをすぐ返し、古ければ裏で取り直す。取り直せなければ前のものを残す */
+async function tile(e) {
+  const c = await caches.open(TILES);
+  const save = async (res) => {
+    await c.put(e.request, await stamped(res));
+    await trimLater(TILES, TILE_LIMIT, TILE_TRIM);
+  };
+  const warn = (err) => console.warn("保存できませんでした", err);
+  const hit = await c.match(e.request);
+  if (hit) {
+    if (Date.now() - Number(hit.headers.get("x-saved-at") ?? -Infinity) > TILE_MAX_AGE) {
+      e.waitUntil(fetch(e.request).then((res) => (cacheable(res) ? save(res) : undefined)).catch(warn));
+    }
+    return hit;
+  }
+  let res;
+  try {
+    res = await fetch(e.request);
+  } catch {
+    return new Response("オフラインのため取得できません", { status: 504 });
+  }
+  // ★保存は待たない（N-11）
+  if (cacheable(res)) e.waitUntil(save(res.clone()).catch(warn));
+  return res;
+}
+
 /** 先にキャッシュを返し、裏で取り直す。データの鮮度より起動の速さを優先する */
 async function staleWhileRevalidate(req, cacheName) {
   const c = await caches.open(cacheName);
@@ -234,9 +292,10 @@ self.addEventListener("fetch", (e) => {
     if (url.pathname.includes("/data/mesh/") || url.pathname.includes("/data/addr/")) {
       return e.respondWith(cacheFirst(e, DATA, () => trimLater(DATA, MESH_LIMIT, MESH_TRIM, isIndex)));
     }
-    // ★`index.json` は毎回作り直されるので裏で取り直す。
+    // ★`index.json` は新しいものを優先する。区画は版つきの URL（?v=）で読むので、古い保存分とは混ざらない。
     //   ここをキャッシュ優先にすると、**区画だけ新しく index が古い**状態になり、
     //   `layout` の食い違いで起動時に落ちる。
+    if (url.pathname.endsWith("/data/index.json")) return e.respondWith(networkFirst(e, DATA, INDEX_WAIT));
     if (url.pathname.includes("/data/")) {
       return e.respondWith(staleWhileRevalidate(req, DATA));
     }
@@ -253,7 +312,7 @@ self.addEventListener("fetch", (e) => {
   }
 
   if (TILE_HOSTS.has(url.hostname)) {
-    e.respondWith(cacheFirst(e, TILES, () => trimLater(TILES, TILE_LIMIT, TILE_TRIM)));
+    e.respondWith(tile(e));
     return;
   }
 });

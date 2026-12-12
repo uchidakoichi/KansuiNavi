@@ -30,7 +30,9 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[2]          # preprocess/
 PDF_DIR = ROOT / "data/cache/nk09_pdf"
 WORK = ROOT / "data/raw/nk09_webmap"
-PLACES = ROOT.parent / "web/public/data/places.json"
+PLACES = ROOT.parent / "web/public/data/places.json.gz"
+#: 説明表との突き合わせに使う種別（駅・施設の名前は住所の手掛かりにしない）
+PLACE_KINDS = {"町丁目", "大字", "地区", "交差点"}
 INV = Path(os.environ.get("NK09_INVENTORY", ROOT / "data/manual/nk09_webmap_inventory.json"))
 Z = 16
 RENDER = 3.0                     # 位置図の描画倍率
@@ -60,10 +62,15 @@ def nz(s: str) -> str:
 
 # ── 1. 文字 ─────────────────────────────────────────────────────────
 def load_places():
-    P = json.load(open(PLACES))
+    import gzip
+
+    P = json.loads(gzip.decompress(PLACES.read_bytes()))
     M = P["munis"]
+    use = {i for i, k in enumerate(P["kinds"]) if k in PLACE_KINDS}
     by_muni: dict[int, list] = {}
-    for n, m, lo, la in zip(P["name"], P["m"], P["lon"], P["lat"]):
+    for n, m, lo, la, k in zip(P["name"], P["m"], P["lon"], P["lat"], P["k"]):
+        if k not in use:
+            continue
         by_muni.setdefault(m, []).append((nz(n), n, lo / 1e5, la / 1e5))
     return M, by_muni
 

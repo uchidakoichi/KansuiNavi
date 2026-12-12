@@ -1,3 +1,4 @@
+import { meshUrl } from "./data-version";
 import { meshBbox, meshCode } from "./mesh";
 /**
  * 区画（2次地域区画）を必要なぶんだけ読み込んで、1つのグラフに統合する。★F-11 の中核。
@@ -88,6 +89,8 @@ export interface RegionIndex {
   /** false なら Dijkstra（見積もり 0）。★古い版には無い＝A* */
   useAstar?: boolean;
   meshLevel: number;
+  /** ★データの版（作った日時）。区画の URL に付ける。古い配布データには無い */
+  builtAt?: string;
 }
 
 /** 区画の縁とみなす幅［度］。★座標の分解能（1e-7 度 ≒ 1cm）より十分小さく取る */
@@ -549,13 +552,13 @@ export class MeshGraph {
     }
     throw new Error(
       `区画 ${code} を取得できませんでした（${FETCH_ATTEMPTS}回試しました）。` +
-        `通信の状態を確かめて、もう一度お試しください。` +
+        `通信の状態を確かめて、もう一度お試しください。直らないときはアプリを開き直してください。` +
         `［${last instanceof Error ? last.message : String(last)}］`,
     );
   }
 
   private async fetchMeshOnce(code: string, info: MeshInfo): Promise<ArrayBuffer> {
-    const res = await fetch(`${this.base}/mesh/${code}.bin.gz`);
+    const res = await fetch(meshUrl(this.base, code, this.index.builtAt));
     if (!res.ok) throw new Error(`区画 ${code} が取得できない: ${res.status}`);
     const raw = await res.arrayBuffer();
 

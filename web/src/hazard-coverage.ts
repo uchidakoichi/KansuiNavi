@@ -4,11 +4,10 @@
  * ★出典: ハザードマップポータルサイト「内水浸水想定区域 掲載市町村一覧」
  *   https://disaportal.gsi.go.jp/hazardmap/copyright/csv/naisui.csv （Last-Modified 2026-09-17）。
  *   「オープンデータ化を許可する市町村のデータのみを配信」（opendata.html）。**全国すべてではない。**
- * ★配信が増えたらこの表を作り直す（CSV の3列目＝都道府県、4列目＝市町村）。
+ * ★2026-12-13: 配布データ（index.json の naisui）に新しい一覧があればそちらを使う（自動更新）。この表は無いときの控え。
  *   「福岡市（天神周辺）」は福岡市全体に含まれるので落とした。
  */
-export const NAISUI_SOURCE_DATE = "2026年9月17日";
-export const NAISUI_MUNIS: [string, string][] = [
+const DEFAULT_MUNIS: [string, string][] = [
   ["北海道", "室蘭市"],
   ["北海道", "洞爺湖町"],
   ["北海道", "別海町"],
@@ -76,13 +75,23 @@ export const NAISUI_MUNIS: [string, string][] = [
   ["鹿児島県", "鹿児島市"],
 ];
 
+export interface Naisui {
+  date: string;
+  munis: [string, string][];
+}
+export let naisui: Naisui = { date: "2026年9月17日", munis: DEFAULT_MUNIS };
+/** 配布データの一覧に差し替える。無い・空なら何もしない */
+export function setNaisui(x: Naisui | undefined) {
+  if (x?.munis?.length) naisui = x;
+}
+
 /**
  * places.json の市区町村（「都道府県 市区町村」。政令市は区まで）が、内水の配信対象か。
  * ★政令市は市の単位で配信されている（例: 「堺市」→「堺市堺区」も対象）。
  */
 export function naisuiCovered(muni: string): boolean {
   const [pref, rest = ""] = muni.split(" ");
-  return NAISUI_MUNIS.some(
+  return naisui.munis.some(
     ([p, m]) => p === pref && (rest === m || (m.endsWith("市") && rest.startsWith(m) && rest.endsWith("区"))),
   );
 }

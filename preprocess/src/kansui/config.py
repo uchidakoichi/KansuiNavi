@@ -10,6 +10,8 @@
 
 from __future__ import annotations
 
+import json
+import os
 from pathlib import Path
 from typing import Any
 
@@ -32,7 +34,16 @@ class Config:
     def load(cls, path: Path | str | None = None) -> Config:
         p = Path(path) if path else DEFAULT_CONFIG_PATH
         with p.open(encoding="utf-8") as f:
-            return cls(yaml.safe_load(f), p)
+            cfg = cls(yaml.safe_load(f), p)
+        # ★自動更新（tools/auto_update）が、使うデータの版と置き場所だけを差し替える（2026-12-13）。
+        #   {"点つなぎの鍵": 値} の JSON。★config.yaml に無い鍵は誤記とみなして止める（sources・naisui を除く）
+        over = os.environ.get("KANSUI_CONFIG_OVERRIDE")
+        if over:
+            for k, v in json.loads(Path(over).read_text(encoding="utf-8")).items():
+                if cfg.get(k) is None and not k.startswith("national."):
+                    raise ConfigError(f"上書きの鍵 '{k}' が {p.name} に無い（{over}）")
+                cfg.set(k, v)
+        return cfg
 
     def get(self, dotted: str, default: Any = None) -> Any:
         node: Any = self._data
