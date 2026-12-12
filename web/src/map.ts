@@ -33,25 +33,16 @@ const zoomWidth = (z10: number, z13: number, z16: number, z18: number): Expressi
 const OVERLAY_OPACITY: ExpressionSpecification = ["interpolate", ["linear"], ["zoom"], 10, 0.6, 13, 0.75, 16, 0.8];
 
 /**
- * ★出典表示は常時（絶対ルール7）。編集・加工した旨も規約が求めている。
- * ★道幅は「国土地理院最適化ベクトルタイル」の幅員区分から作っている（NK-18）。
- *   公式リポジトリ（github.com/gsi-cyberjapan/optimal_bvmap）が出典の明示を求めている
- *   （2026-09-24 のレビューで欠けていたと判明）。
+ * ★地図の上に出す出典は、背景地図（国土地理院）と OpenStreetMap だけ（2026-12-13・利用者判断。全部出すと
+ *   スマートフォンで地図の3分の1が隠れた）。ほかのデータの出典と、加工した旨は、パネルの
+ *   「データの出典と利用条件」（index.html の #credits）に書く。**データを足したら必ずそちらへ足す。**
+ * - 地理院タイル: 「国土地理院」と地理院タイル一覧ページへのリンク（ichiran.html）。場所の指定は無い
+ * - OpenStreetMap: 操作しなくても見える所に。著作権ページへのリンクで ODbL を示せる
+ *   （osmfoundation.org の Attribution Guidelines。2026-09-10 版）
  */
 const ATTRIB =
   '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">国土地理院</a>' +
-  "（地図・標高・ベクトルタイルを加工）" +
-  ' | © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors (ODbL)';
-
-/**
- * ★NK-09: 道路冠水想定箇所の出典。**そのデータを地図に出すレイヤの `attribution` に付ける**
- *   （MapLibre はレイヤが表示されているときだけ出典を出す）。データを取り込むまでは使われない。
- *   ★「国が作成したかのような態様」にしない（PDL1.0）。加工したことを必ず書く。
- */
-export const ROAD_KANSUI_ATTRIB =
-  // ★2026-10-02: 座標付きの公式配布は無く、各道路管理者の PDF から本アプリが位置を推定した（NK-09）
-  // ★地図の上に常時出るので短くする。詳しい出典はパネルの「データの出典と利用条件」に書いてある
-  "冠水想定箇所: 国土交通省等の公表資料を本アプリが加工";
+  ' | © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>';
 
 /**
  * ★浸水想定区域の重ね表示（2026-10-11・利用者判断）。ハザードマップポータルサイトの**全国統合版**タイルを
@@ -59,34 +50,25 @@ export const ROAD_KANSUI_ATTRIB =
  * ★**経路の計算には使わない**（`hazard.w2_hazard: 0.0`。藤沢版の決定を継承）。重ねて見るだけ。
  * ★データの無いタイルは 404 が返る（2026-10-11 実測）。→ 下の `onError` から外す（画面にエラーを出さない）
  */
-const LSLD_ATTRIB =
-  '土砂災害警戒区域等: <a href="https://disaportal.gsi.go.jp/" target="_blank" rel="noopener">ハザードマップポータルサイト</a>' +
-  "（「国土数値情報 土砂災害警戒区域データ」〈国土交通省〉をもとに国土地理院が加工。原典: 各都道府県）";
 export const HAZARD_LAYERS = {
   flood_l2: {
     url: "https://disaportaldata.gsi.go.jp/raster/01_flood_l2_shinsuishin_data/{z}/{x}/{y}.png",
-    attribution:
-      '洪水浸水想定区域: <a href="https://disaportal.gsi.go.jp/" target="_blank" rel="noopener">ハザードマップポータルサイト</a>（国土交通省各地方整備局等・都道府県）',
   },
   naisui: {
     url: "https://disaportaldata.gsi.go.jp/raster/02_naisui_data/{z}/{x}/{y}.png",
     // ★ポータルの z2 タイル（2/3/1）だけ位置が北へ約7°ずれていて、ウラジオストク沖の海に色が付く（2026-10-11 実測。
     //   z3 以上と他の5種は正しい）→ z2 を取らない（全国表示では内水の面は小さすぎて見えないので失うものは無い）
     minzoom: 3,
-    attribution:
-      '内水浸水想定区域: <a href="https://disaportal.gsi.go.jp/" target="_blank" rel="noopener">ハザードマップポータルサイト</a>（市町村）',
   },
   // ★高潮は 18 都道府県だけ（opendata.html。作成中の都道府県がある）→ hazard-coverage.ts の HIGHTIDE_PREFS
   hightide: {
     url: "https://disaportaldata.gsi.go.jp/raster/03_hightide_l2_shinsuishin_data/{z}/{x}/{y}.png",
-    attribution:
-      '高潮浸水想定区域: <a href="https://disaportal.gsi.go.jp/" target="_blank" rel="noopener">ハザードマップポータルサイト</a>（都道府県）',
   },
   // ★土砂災害警戒区域等は現象ごとに3枚（全国・2026-08-06 から）。「国土数値情報 土砂災害警戒区域（令和7年度）」を国土地理院が加工。
   //   ★原典の都道府県ごとの条件あり（KsjTmplt-A33-2025 の A33_permision_R7.xlsx）: 京都府は商用利用不可、鳥取・広島は概略位置 ほか
-  lsld_dosekiryu: { url: "https://disaportaldata.gsi.go.jp/raster/05_dosekiryukeikaikuiki/{z}/{x}/{y}.png", attribution: LSLD_ATTRIB },
-  lsld_kyukeisha: { url: "https://disaportaldata.gsi.go.jp/raster/05_kyukeishakeikaikuiki/{z}/{x}/{y}.png", attribution: LSLD_ATTRIB },
-  lsld_jisuberi: { url: "https://disaportaldata.gsi.go.jp/raster/05_jisuberikeikaikuiki/{z}/{x}/{y}.png", attribution: LSLD_ATTRIB },
+  lsld_dosekiryu: { url: "https://disaportaldata.gsi.go.jp/raster/05_dosekiryukeikaikuiki/{z}/{x}/{y}.png" },
+  lsld_kyukeisha: { url: "https://disaportaldata.gsi.go.jp/raster/05_kyukeishakeikaikuiki/{z}/{x}/{y}.png" },
+  lsld_jisuberi: { url: "https://disaportaldata.gsi.go.jp/raster/05_jisuberikeikaikuiki/{z}/{x}/{y}.png" },
 } as const;
 export type HazardKey = keyof typeof HAZARD_LAYERS;
 
@@ -126,7 +108,7 @@ function baseStyle(): StyleSpecification {
       ...Object.fromEntries(
         Object.entries(HAZARD_LAYERS).map(([k, v]) => [
           k,
-          { type: "raster" as const, tiles: [v.url], tileSize: GSI_TILE_SIZE, minzoom: "minzoom" in v ? v.minzoom : 2, maxzoom: 17, attribution: v.attribution },
+          { type: "raster" as const, tiles: [v.url], tileSize: GSI_TILE_SIZE, minzoom: "minzoom" in v ? v.minzoom : 2, maxzoom: 17 },
         ]),
       ),
       route: { type: "geojson", data: EMPTY },
@@ -294,7 +276,7 @@ export interface MapHandles {
    * 面で持っている浸水想定区域（ポータルに無い市区町村。例: 藤沢市の内水）を出す・消す。
    * ★初めて出すときに `url` を読む（使わない人には通信させない）。色は面の `color` 属性
    */
-  setPolygonOverlay(id: string, url: string, attribution: string, on: boolean): void;
+  setPolygonOverlay(id: string, url: string, on: boolean): void;
   /** 経路の全体が入るように合わせる。topPx: 左上に重ねた要点の下端まで（その下に経路を入れる） */
   fitRoute(lines: FeatureCollection[], topPx: number): void;
 }
@@ -365,10 +347,10 @@ export function createMap(
     setOverlay: (fc) => src("overlay")?.setData(fc),
     setCoverage: (fc) => src("coverage")?.setData(fc),
     setHazard: (key, on) => map.setLayoutProperty(key, "visibility", on ? "visible" : "none"),
-    setPolygonOverlay: (id, url, attribution, on) => {
+    setPolygonOverlay: (id, url, on) => {
       if (!map.getSource(id)) {
         if (!on) return;
-        map.addSource(id, { type: "geojson", data: url, attribution });
+        map.addSource(id, { type: "geojson", data: url });
         // ★道路の線より下（「coverage」の前）に置く。ポータルのタイルと同じ不透明度
         map.addLayer(
           { id, type: "fill", source: id, paint: { "fill-color": ["get", "color"], "fill-opacity": 0.6 } },

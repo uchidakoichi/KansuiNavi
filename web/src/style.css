@@ -168,7 +168,9 @@ body.picking #map canvas { cursor: crosshair; }
 .rk-un li { margin-bottom: 6px; }
 /* ★地図の出典は地図（明るい背景）の上に出るので、ページの文字色（ダークモードでは明るい色）を継がせない。
    ダークモードで出典が薄くて読めなかった（2026-10-07、iPhone で発覚） */
-.maplibregl-ctrl-attrib { background: rgba(255, 255, 255, .88) !important; color: #2b3640; }
+/* ★塗りは無し（利用者の指摘 2026-12-13）。地図の上でも読めるように白い縁取りだけ付ける */
+.maplibregl-ctrl-attrib { background: none !important; color: #2b3640;
+  text-shadow: 0 0 2px #fff, 0 0 2px #fff, 0 0 3px #fff, 0 0 3px #fff; }
 .maplibregl-ctrl-attrib a { color: #1c5f8f; }
 
 /* ★処理中の表示（地図の上・中央）。パネルは iPhone では画面外になりがちなので地図の上に出す */
