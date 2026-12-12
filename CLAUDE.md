@@ -175,11 +175,15 @@ bash はスクリプトを**少しずつ読み進める**。連鎖の実行中�
 藤沢版 T-19 と同じ。「地図を準備しています…」で止まったら、先に `document.visibilityState` と
 `requestAnimationFrame` が呼ばれるかを見る。
 
-### N-09 マージしても本番のビルドが始まらないことがある（2026-12-10・12-12 の2回。原因は未確定）
-PR を `gh pr merge --merge` でマージしたのに、Cloudflare Pages に master のビルドが作られなかった（GitHub の master は進んでいた）。
-2回とも、ブランチを push した直後にマージしていて、プレビューのビルドと重なっていた。
-→ マージのあとは**必ず本番を確かめる**（`npx wrangler pages deployment list --project-name=kansui` の Production のコミット）。
-プレビューが出たのを見てからマージする。始まらないときは、次の PR のマージか、利用者の了承を得た master への空コミットで起こす。
+### N-09 `gh pr merge` だけでは本番に出ない ── 手元から master を push する ★2回はまった（2026-12-10・12-12）
+Cloudflare Pages（kansui）がビルドするのは**非公開 `Kansui` の master**。PR とマージは公開 `KansuiNavi` の側だけで進むので、
+マージしても `Kansui` は古いまま＝ビルドが始まらない。`origin` の push 先は両方（`git remote -v`）。
+→ マージのあとに必ず:
+```bash
+git checkout master && git pull && git push origin master   # 公開側は変化なし、Kansui が進んでビルドが始まる
+npx wrangler pages deployment list --project-name=kansui    # Production のコミットが master と同じか確かめる
+```
+★空のコミットは要らない（12-10 に空コミットで直ったのは、その push で `Kansui` も進んだため）。
 
 ### N-10 データのデプロイが `data/data/` に入れ子になり、本番の区画が数分 404 になった（2026-12-10）
 `deploy-data.sh` の `cp -al`（ハードリンク）は、リポジトリと一時フォルダが別ボリュームだと途中で失敗する。残ったフォルダへ
