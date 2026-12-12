@@ -102,12 +102,6 @@ wheels = [
 ]
 
 [[package]]
-name = "cykhash"
-version = "2.0.1"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/a5/24/bc570e0f3bb769ebdc178dce52b5be3575ced0c8135a32f0299dff2c138e/cykhash-2.0.1.tar.gz", hash = "sha256:b4794bc9f549114d8cf1d856d9f64e08ff5f246bf043cf369fdb414e9ceb97f7", size = 44895, upload-time = "2023-02-05T15:31:14.722Z" }
-
-[[package]]
 name = "flatbuffers"
 version = "26.12.11"
 source = { registry = "https://pypi.org/simple" }
@@ -190,7 +184,7 @@ requires-dist = [
     { name = "pillow" },
     { name = "pyarrow", specifier = ">=25.0.1" },
     { name = "pyproj" },
-    { name = "pyrosm", specifier = ">=0.13.1" },
+    { name = "pyrosm", specifier = ">=0.29.1" },
     { name = "pyyaml" },
     { name = "rasterio" },
     { name = "requests" },
@@ -498,24 +492,25 @@ wheels = [
 
 [[package]]
 name = "pyrosm"
-version = "0.13.1"
+version = "0.29.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "certifi" },
-    { name = "cykhash" },
     { name = "geopandas" },
     { name = "protobuf" },
+    { name = "pyarrow" },
     { name = "python-rapidjson" },
     { name = "setuptools" },
     { name = "shapely" },
+    { name = "tqdm" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/78/41/baa6f4c8e829fbc878a45c60c938828593163902cad7623604fae092b3ba/pyrosm-0.13.1.tar.gz", hash = "sha256:984692c106153adbb6eacf5f698849ee6bbc8eeff6c74a3c76f2204be8a881ef", size = 5383277, upload-time = "2026-08-02T07:09:00.509Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/b5/10/7025e089cbab049e917f7abacf841f17bbcb97051450ba38815515c5ab95/pyrosm-0.29.1.tar.gz", hash = "sha256:d76e3da67ae97d50fb362c7681789cfdebd443ea5c1cdda1acd41d345cba99f5", size = 8740032, upload-time = "2026-11-20T19:41:23.012Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/2c/f3/b9afb0ab2e34262fd9a79b088f20d6a1d8e56bacfeaade34e7933ed9b471/pyrosm-0.13.1-cp313-cp313-macosx_10_13_x86_64.whl", hash = "sha256:a361f3461e806f8c1af5bde8c56f4f7460c78febd9a2cbb8c28a28436bbd4ddd", size = 3184472, upload-time = "2026-08-02T07:08:41.525Z" },
-    { url = "https://files.pythonhosted.org/packages/5f/24/99f641809ae92946c22068a3ef7fbbe1df5d70038a3e0f096a8d268d6790/pyrosm-0.13.1-cp313-cp313-macosx_11_0_arm64.whl", hash = "sha256:829e188107f1b3eb4804e6bbf3f071bb4f511afdf101fcc730b77fe09f052526", size = 3096569, upload-time = "2026-08-02T07:08:43.509Z" },
-    { url = "https://files.pythonhosted.org/packages/2a/d6/23e6bdfbd388f018d8a5fa0744fb0971e0196fab102387d86d88c6ca9f3f/pyrosm-0.13.1-cp313-cp313-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:8693db29553ce176bc041d71a051bbdf72355ef77f9f0f9183e28806fa3f4946", size = 3440417, upload-time = "2026-08-02T07:08:45.835Z" },
-    { url = "https://files.pythonhosted.org/packages/2b/1b/6e181ddeafa60545ca030705f26c9103e09bea5f927122d8925b665bb59e/pyrosm-0.13.1-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:9a37f00943342ac11e444a6490ea9858c54f670479571041565e7de2e798c3bf", size = 3551662, upload-time = "2026-08-02T07:08:47.767Z" },
-    { url = "https://files.pythonhosted.org/packages/d0/fb/4b1179d50cf45c22d6a77811f09f6d0a64fee3f28d5b35ae2f0385f9624e/pyrosm-0.13.1-cp313-cp313-win_amd64.whl", hash = "sha256:62fa3829890e79460c9c0b67e84b13b102e571e99b1f79fe4d692ed43250a22f", size = 3043441, upload-time = "2026-08-02T07:08:49.568Z" },
+    { url = "https://files.pythonhosted.org/packages/6b/51/9c70ec4084bd3677467e65d52195260372e0194203de1c2f11e3e2d5eddb/pyrosm-0.29.1-cp313-cp313-macosx_10_13_x86_64.whl", hash = "sha256:ce02522cf064aebac4b069660e57ffa74d2429b5b4d4326b500c160bba140c89", size = 5745633, upload-time = "2026-11-20T19:40:58.291Z" },
+    { url = "https://files.pythonhosted.org/packages/4a/3b/b8a287086c09c97dd2de3aa4a28d939a5d9bf42bb978cbedc937cb161ac3/pyrosm-0.29.1-cp313-cp313-macosx_11_0_arm64.whl", hash = "sha256:abe8bbcd707b7d1a1f5c29f80b6f38e7bd3637b8fd59b8cdbe16cd1045b911d4", size = 5644954, upload-time = "2026-11-20T19:40:59.791Z" },
+    { url = "https://files.pythonhosted.org/packages/43/2d/bfb92effe5d96aedb7bad2894468ab2fb61b2bb51df0709186e02f1e367d/pyrosm-0.29.1-cp313-cp313-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:b16fffcee10d6938848b537ecff09391d56480800402a38c4c5e1cb08b439808", size = 5996144, upload-time = "2026-11-20T19:41:01.422Z" },
+    { url = "https://files.pythonhosted.org/packages/65/ca/a920d9f3437f9fd002b533ffd7c301ef1bca06545c66183190a9f1aa1c12/pyrosm-0.29.1-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:1b2a4a2dded06fa3936464351d36d649f6f9470ccb3ab9c6a2a1a4dbfd3756bf", size = 6236917, upload-time = "2026-11-20T19:41:02.896Z" },
+    { url = "https://files.pythonhosted.org/packages/43/f1/9237e64ea02fdac3681e898c264e7db2306130eb89f324f63a4934a59c97/pyrosm-0.29.1-cp313-cp313-win_amd64.whl", hash = "sha256:c23ac178e2709c037fe8e5f788066901d041e197f4d2de230707c1a3c420d865", size = 5213681, upload-time = "2026-11-20T19:41:04.625Z" },
 ]
 
 [[package]]
