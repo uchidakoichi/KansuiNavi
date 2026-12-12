@@ -13,13 +13,35 @@ import time
 from datetime import date
 from email.utils import formatdate, parsedate_to_datetime
 from pathlib import Path
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlsplit
 
 import requests
 
 SLEEP = 1.0
 #: 前より減ってよい割合（これを超えて減ったら、その局は前のまま）★自主基準
 MAX_DROP = 0.2
+#: 前にあった点のうち、同じ場所（約100m）に残っているべき割合 ★自主基準
+MIN_STAY = 0.7
+
+
+def allowed(url: str) -> bool:
+    """公開元は国の機関のサイトだけ（一覧ページに混ざった別のサイトへのリンクを取りに行かない・配らない）"""
+    h = (urlsplit(url).hostname or "").lower()
+    return urlsplit(url).scheme in ("http", "https") and h.endswith((".mlit.go.jp", ".ogb.go.jp"))
+
+
+def secure(url: str) -> str:
+    return "https://" + url[7:] if url.startswith("http://") else url
+
+
+def stay_share(old: bytes, new: bytes) -> float:
+    """前の点のうち、新しい KML でも約100m以内の升目に残っている割合"""
+    def pts(b):
+        return [(round(float(x), 3), round(float(y), 3))
+                for x, y in re.findall(rb"<coordinates>\s*([-\d.]+),([-\d.]+)", b)]
+    a, b = pts(old), {(round(x + i / 1000, 3), round(y + j / 1000, 3))
+                      for x, y in pts(new) for i in (-1, 0, 1) for j in (-1, 0, 1)}
+    return sum(p in b for p in a) / len(a) if a else 1.0
 
 
 def kml_points(data: bytes) -> int:
@@ -34,8 +56,10 @@ def pdf_links(html: str, base: str) -> list[str]:
     out = []
     for h in re.findall(r"""href\s*=\s*["']?([^"' >]+\.pdf)""", html, re.I):
         u = urljoin(base, h)
-        if ("/attachment/" in u or re.search(r"/[a-z]+-02-\d+\.pdf$", u)) and u not in out:
-            out.append(u)
+        path = urlsplit(u).path
+        if allowed(u) and ("/attachment/" in path or re.search(r"/[a-z]+-02-\d+\.pdf$", path)):
+            if (u := secure(u)) not in out:
+                out.append(u)
     return out
 
 
@@ -56,15 +80,21 @@ class Getter:
         self.s.headers["User-Agent"] = ua
 
     def get(self, url: str, since: float | None = None) -> requests.Response:
+        """★https だけ（無人で公開するので、途中で書き換えられうる http は使わない）。転送先も確かめる"""
+        url = secure(url)
+        if not allowed(url):
+            raise RuntimeError(f"公開元のサイトではない: {url}")
         h = {"If-Modified-Since": formatdate(since, usegmt=True)} if since else {}
         for i in range(3):
             time.sleep(SLEEP * (1 if i == 0 else 10 * i))
             try:
                 r = self.s.get(url, headers=h, timeout=60)
-                if r.status_code < 500:
-                    return r
             except requests.RequestException:
-                r = None
+                continue
+            if not (allowed(r.url) and r.url.startswith("https://")):
+                raise RuntimeError(f"別のサイトへ転送された: {url} → {r.url}")
+            if r.status_code < 500:
+                return r
         raise RuntimeError(f"取得できない: {url}")
 
 
@@ -92,6 +122,8 @@ def refresh_bureau(g: Getter, bureau: str, inv: dict, kml_dir: Path, pdf_dir: Pa
         n_old, n = kml_points(f.read_bytes()), kml_points(r.content) if r.status_code == 200 else 0
         if not n or too_few(n, n_old):
             raise RuntimeError(f"{f.name}: 点が {n_old} → {n}（HTTP {r.status_code}）")
+        if (stay := stay_share(f.read_bytes(), r.content)) < MIN_STAY:
+            raise RuntimeError(f"{f.name}: 前の点の {1 - stay:.0%} が動いたか消えた")
         if r.content != f.read_bytes():
             new_kml.append((f, r, n_old, n))
     # 2. 説明表の一覧

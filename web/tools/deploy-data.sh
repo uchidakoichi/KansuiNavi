@@ -18,6 +18,8 @@ if [ "${KANSUI_DATA_FORCE:-}" != "1" ]; then
   HERE=$(built < "$DIR/index.json"); LIVE=$(curl -sf "https://$KANSUI_DATA_PROJECT.pages.dev/data/index.json" | built)
   [[ ! "$LIVE" > "$HERE" ]] || { echo "★配信中のデータ（$LIVE）の方が新しい。/Volumes/4TB/KansuiAuto/live が配信中の控え"; exit 1; }
 fi
+# 版を固定した wrangler（tools/wrangler で npm ci）があればそれを使う
+W="$PWD/tools/wrangler/node_modules/.bin/wrangler"; WRANGLER=(npx wrangler); [ -x "$W" ] && WRANGLER=("$W")
 STAGE=$(mktemp -d)
 trap 'rm -rf "$STAGE"' EXIT
 # ★コピーせずハードリンクで並べる（約590MB を複製しない）
@@ -25,5 +27,5 @@ cp -al "$DIR" "$STAGE/data" 2>/dev/null || { rm -rf "$STAGE/data"; cp -R "$DIR" 
 cp tools/data-site/_headers tools/data-site/robots.txt "$STAGE/"
 [ -f "$STAGE/data/index.json" ] && [ ! -e "$STAGE/data/data" ] || { echo "★並べたデータの形がおかしい"; exit 1; }
 echo "ファイル数: $(find "$STAGE" -type f | wc -l)（上限 20,000）"
-npx wrangler pages deploy "$STAGE" --project-name="$KANSUI_DATA_PROJECT" --branch="$BRANCH"
+"${WRANGLER[@]}" pages deploy "$STAGE" --project-name="$KANSUI_DATA_PROJECT" --branch="$BRANCH"
 echo "★確かめる: curl -sI https://$KANSUI_DATA_PROJECT.pages.dev/data/index.json | grep -i access-control"

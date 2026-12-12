@@ -1,0 +1,6 @@
+{
+  "name": "kansui-deploy-tools",
+  "private": true,
+  "description": "データのデプロイに使う wrangler。無人で動くので版を固定する（アプリのビルドには入れない）",
+  "dependencies": { "wrangler": "4.173.1" }
+}
