@@ -138,6 +138,7 @@ h1 { font-size: 1.1rem; margin: 0 0 4px; }
 .search-out p { font-size: .78rem; color: var(--muted); padding: 4px 2px; margin: 0; }
 
 /* つまみの両端の言葉 */
+#params-help { margin-top: 8px; }
 .ends { display: flex; justify-content: space-between; font-size: .75rem; color: var(--muted); }
 
 /* 地図の上に重ねる案内と結果の要点（2026-12-12）。★明るい地図の上なのでダークモードでも明るい背景のまま。
@@ -149,6 +150,11 @@ h1 { font-size: 1.1rem; margin: 0 0 4px; }
   border: 1px solid #14202c; font-size: .8rem; line-height: 1.5; box-shadow: 0 1px 4px rgba(0, 0, 0, .3); }
 #map-summary p { margin: 0; }
 #map-summary.stale { opacity: .5; }
+/* 注意地点の行だけ押せる（まわりは地図のタップを通す） */
+#map-summary button { pointer-events: auto; display: block; width: calc(100% + 12px); min-height: 36px; margin: 4px -6px 0; padding: 4px 8px;
+  font: inherit; text-align: left; color: #14202c; background: #fff3d6; border: 1px solid #b7791f; border-radius: 6px; cursor: pointer; }
+#map-summary button:focus-visible { outline: 2px solid #1c5f8f; outline-offset: 1px; }
+#map-summary .go { margin-left: 8px; color: #1c5f8f; font-weight: 600; white-space: nowrap; }
 #map-summary .ln { display: inline-block; width: 22px; margin-right: 6px; vertical-align: 3px; border-top: 5px solid #2f7fb8; }
 #map-summary .ln-baseline { border-top: 4px dashed #5a6b79; }
 body.picking #map canvas { cursor: crosshair; }

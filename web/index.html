@@ -93,7 +93,6 @@
              ★この目盛りは mm/h ではなく相対表示なので、連続で差し支えない。 -->
         <input id="depth" type="range" min="0.2" max="2.0" step="any" />
         <div class="ends" aria-hidden="true"><span>弱い</span><span>強い</span></div>
-        <p class="note">★mm/h の目盛りにはしていません（校正点が1つしかなく、予報と誤読されるため）。</p>
 
         <label for="lambda">リスクをどれだけ避けるか<span id="lambda-v"></span></label>
         <input id="lambda" type="range" min="0" step="1" />
@@ -102,18 +101,23 @@
         <label for="mu">広い道を優先<span id="mu-v"></span></label>
         <input id="mu" type="range" min="0" max="4" step="0.5" />
         <div class="ends" aria-hidden="true"><span>道幅を気にしない</span><span>広い道を優先</span></div>
-        <p class="note">★上げるほど幹線を通ります。幹線ほど立体交差の下を通るため、<b>判定不能の通過が増えることがあります</b>。</p>
 
         <label class="chk"><input id="avoid" type="checkbox" />検出できたアンダーパスを除外する</label>
-        <p class="note">ほかに道が無いとき（出発地・目的地がアンダーパスの向こうにしか出られない場所など）だけ通り、その数を表示します。</p>
+        <!-- ★説明をつまみの間に置くと、下の「経路上の注意地点」が遠くなる（2026-12-12）。まとめて折りたたむ -->
+        <details class="legend" id="params-help">
+          <summary>つまみの説明</summary>
+          <p class="note"><b>雨の強さ</b>: mm/h の目盛りにはしていません（校正点が1つしかなく、予報と誤読されるため）。</p>
+          <p class="note"><b>広い道を優先</b>: 上げるほど幹線を通ります。幹線ほど立体交差の下を通るため、<b>判定不能の通過が増えることがあります</b>。</p>
+          <p class="note"><b>アンダーパスを除外</b>: ほかに道が無いとき（出発地・目的地がアンダーパスの向こうにしか出られない場所など）だけ通り、その数を表示します。</p>
+        </details>
         <!-- ★前に変えた設定のまま使っていることに気づけるように（弱い雨のまま使うと、色の付く道が減る） -->
         <p id="params-note" class="note" hidden>既定と違う設定です（この端末に覚えています）。
           <button type="button" id="params-reset" class="btn small">既定に戻す</button></p>
       </div>
 
-      <div id="out"></div>
-      <!-- F-08 経路上の注意地点 -->
+      <!-- F-08 経路上の注意地点。★押すと地図がそこへ寄る。地図の上の「注意地点」からもここへ来られる -->
       <div id="hazards"></div>
+      <div id="out"></div>
       <!-- F-03 経路の標高プロファイル -->
       <canvas id="profile" height="150" hidden></canvas>
       <p id="profile-note" class="note" hidden></p>

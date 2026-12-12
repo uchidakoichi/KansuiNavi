@@ -9,6 +9,8 @@ export interface SummaryRow {
   line: "route" | "baseline" | null;
   name: string;
   text: string;
+  /** 押すとパネルの一覧へ送る行 */
+  list?: true;
 }
 
 function minutes(s: number): string {
@@ -34,7 +36,11 @@ export function summaryRows(
   } else {
     rows.push({ line: "route", name: "所要", text: `約${minutes(sec)}${base > 0 ? "（最速と同じ）" : ""}` });
   }
-  rows.push({ line: null, name: "注意地点", text: hazards.count ? `${hazards.count}か所（計 ${fmtLen(hazards.meters)}）` : "該当なし（安全を意味しません）" });
+  rows.push(
+    hazards.count
+      ? { line: null, name: "注意地点", text: `${hazards.count}か所（計 ${fmtLen(hazards.meters)}）`, list: true }
+      : { line: null, name: "注意地点", text: "該当なし（安全を意味しません）" },
+  );
   if (r.unavoidable) rows.push({ line: null, name: "避けられない区間", text: `${r.unavoidable}か所` });
   return rows;
 }

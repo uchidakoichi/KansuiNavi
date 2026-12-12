@@ -287,7 +287,7 @@ export interface MapHandles {
   setCoverage(fc: FeatureCollection): void;
   setEnds(fc: FeatureCollection): void;
   /** F-08 で選んだ区間を強調し、そこへ寄せる。null で消す */
-  focusSegment(lines: [number, number][][] | null): void;
+  focusSegment(lines: [number, number][][] | null, topPx?: number): void;
   /** 浸水想定区域の重ね表示を出す・消す */
   setHazard(key: HazardKey, on: boolean): void;
   /**
@@ -337,6 +337,25 @@ export function createMap(
     onError?.(String(e?.error?.message ?? e?.error ?? "不明なエラー"));
   });
 
+  /** 左上に重ねた要点（topPx まで）と、下の出典に隠れない範囲へ入れる */
+  const fitPoints = (pts: number[][], topPx: number) => {
+    let w = Infinity, s = Infinity, e = -Infinity, n = -Infinity;
+    for (const [x, y] of pts) {
+      w = Math.min(w, x); e = Math.max(e, x); s = Math.min(s, y); n = Math.max(n, y);
+    }
+    if (w > e) return;
+    // ★余白が地図の高さを超えると MapLibre は何もしないので、上下合わせて6割までに縮める
+    const h = map.getContainer().clientHeight;
+    const attrib = map.getContainer().querySelector(".maplibregl-ctrl-bottom-right")?.clientHeight ?? 0;
+    const top = topPx + 20, bottom = attrib + 20;
+    const k = Math.min(1, (h * 0.6) / (top + bottom));
+    map.fitBounds([[w, s], [e, n]], {
+      padding: { top: top * k, bottom: bottom * k, left: 30, right: 50 },
+      maxZoom: 16,
+      duration: 400,
+    });
+  };
+
   const src = (id: string) => map.getSource(id) as GeoJSONSource | undefined;
   return {
     map,
@@ -360,44 +379,20 @@ export function createMap(
       map.setLayoutProperty(id, "visibility", on ? "visible" : "none");
     },
     setEnds: (fc) => src("ends")?.setData(fc),
-    focusSegment: (lines) => {
+    focusSegment: (lines, topPx = 0) => {
       src("focus")?.setData(
         lines
           ? { type: "Feature", properties: {}, geometry: { type: "MultiLineString", coordinates: lines } }
           : { type: "FeatureCollection", features: [] },
       );
       if (!lines) return;
-      const pts = lines.flat();
-      const xs = pts.map((p) => p[0]);
-      const ys = pts.map((p) => p[1]);
-      map.fitBounds(
-        [
-          [Math.min(...xs), Math.min(...ys)],
-          [Math.max(...xs), Math.max(...ys)],
-        ],
-        { padding: 80, maxZoom: 16, duration: 400 },
-      );
+      fitPoints(lines.flat(), topPx);
     },
-    fitRoute: (fcs, topPx) => {
-      let w = Infinity, s = Infinity, e = -Infinity, n = -Infinity;
-      for (const f of fcs.flatMap((fc) => fc.features)) {
-        const g = f.geometry;
-        const pts = g.type === "LineString" ? g.coordinates : g.type === "MultiLineString" ? g.coordinates.flat() : [];
-        for (const [x, y] of pts) {
-          w = Math.min(w, x); e = Math.max(e, x); s = Math.min(s, y); n = Math.max(n, y);
-        }
-      }
-      if (w > e) return;
-      // 下は出典の高さを空ける。★余白が地図の高さを超えると MapLibre は何もしないので、合わせて6割までに縮める
-      const h = map.getContainer().clientHeight;
-      const attrib = map.getContainer().querySelector(".maplibregl-ctrl-bottom-right")?.clientHeight ?? 0;
-      const top = topPx + 20, bottom = attrib + 20;
-      const k = Math.min(1, (h * 0.6) / (top + bottom));
-      map.fitBounds([[w, s], [e, n]], {
-        padding: { top: top * k, bottom: bottom * k, left: 30, right: 50 },
-        maxZoom: 16,
-        duration: 400,
-      });
-    },
+    fitRoute: (fcs, topPx) =>
+      fitPoints(
+        fcs.flatMap((fc) => fc.features).flatMap(({ geometry: g }) =>
+          g.type === "LineString" ? g.coordinates : g.type === "MultiLineString" ? g.coordinates.flat() : []),
+        topPx,
+      ),
   };
 }
