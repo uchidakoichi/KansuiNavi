@@ -38,6 +38,9 @@ dev = [
     "ruff",
     "pytest",
 ]
+flood = [
+    "pymupdf>=2.2",
+]
 
 [tool.ruff]
 line-length = 100

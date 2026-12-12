@@ -78,8 +78,8 @@ def test_webmap_rejects_html_and_drops():
     assert W.kml_points(KML) == 10
     assert W.kml_points(b"<!DOCTYPE html><html>...") == 0
     assert W.too_few(7, 10) and not W.too_few(8, 10) and W.too_few(0, 9)
-    h = """<a href="../attachment/a-02-001.pdf">x</a><a href='https://h/hokkaido-02-003.pdf'>y</a><a href="/other.pdf">z</a>"""
-    assert W.pdf_links(h, "https://t/w/html/l.html") == ["https://t/w/attachment/a-02-001.pdf", "https://h/hokkaido-02-003.pdf"]
+    h = """<a href="../attachment/a-02-001.pdf">x</a><a href='http://www.hkd.mlit.go.jp/hokkaido-02-003.pdf'>y</a><a href="/other.pdf">z</a><a href="https://evil.example/attachment/a-02-009.pdf">w</a>"""
+    assert W.pdf_links(h, "https://www.thr.mlit.go.jp/w/html/l.html") == ["https://www.thr.mlit.go.jp/w/attachment/a-02-001.pdf", "https://www.hkd.mlit.go.jp/hokkaido-02-003.pdf"]
 
 
 def test_webmap_keeps_old_data_when_bureau_fails(tmp_path):
@@ -93,7 +93,7 @@ def test_webmap_keeps_old_data_when_bureau_fails(tmp_path):
                 status_code, content = 200, b"<!DOCTYPE html>"
             return A
     with pytest.raises(RuntimeError):
-        W.refresh_bureau(G(), "沖縄", {"lists": ["http://t/w/html/l.html"], "pdfs": ["p"]}, tmp_path / "k", tmp_path / "p")
+        W.refresh_bureau(G(), "沖縄", {"lists": ["https://www.thr.mlit.go.jp/w/html/l.html"], "pdfs": ["p"]}, tmp_path / "k", tmp_path / "p")
     assert f.read_bytes() == KML
 
 
@@ -150,3 +150,26 @@ def test_region_and_route_problems():
     assert V.route_problems(a, a) == []
     assert V.route_problems(a, [{"label": "x", "ok": False, "seconds": 0}])
     assert V.route_problems(a, [{"label": "x", "ok": True, "seconds": 1000}])
+
+
+def test_webmap_only_government_https(monkeypatch):
+    assert W.allowed("https://www.cgr.mlit.go.jp/a.pdf")
+    for u in ("https://evil.example/www.mlit.go.jp/a.pdf", "https://mlit.go.jp.evil.example/a", "file:///etc/hosts", "https://evilmlit.go.jp/"):
+        assert not W.allowed(u), u
+    monkeypatch.setattr(W.time, "sleep", lambda s: None)
+    g, seen = W.Getter("t"), []
+
+    def get(url, **k):
+        seen.append(url)
+        return type("R", (), {"url": "https://evil.example/x", "status_code": 200})
+    g.s.get = get
+    with pytest.raises(RuntimeError):
+        g.get("http://www.thr.mlit.go.jp/x")  # https に直して取り、転送先が別のサイトなら断る
+    assert seen == ["https://www.thr.mlit.go.jp/x"]
+
+
+def test_webmap_stay_share():
+    one = b"<coordinates>%s,35.2</coordinates>"
+    old = one % b"139.1000" + one % b"140.5000"
+    assert W.stay_share(old, old) == 1
+    assert W.stay_share(old, one % b"139.1005" + one % b"141.0") == 0.5

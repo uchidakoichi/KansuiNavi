@@ -207,7 +207,8 @@ class Run:
             shutil.copy2(PRE / "data/manual/nk09_webmap_inventory.json", INV)
         self.sh("npm_ci", ["npm", "ci"], WEB)
         self.sh("npm_build", ["npm", "run", "build"], WEB)
-        self.sh("uv_sync", ["uv", "sync"])
+        self.sh("npm_wrangler", ["npm", "ci"], WEB / "tools/wrangler")  # ★版を固定した wrangler
+        self.sh("uv_sync", ["uv", "sync", "--locked"])
 
     def download(self) -> None:
         use = self.r["use"]
@@ -304,7 +305,7 @@ class Run:
             log(f"{n} できた（{(time.time() - t) / 60:.0f}分・{len(done)}/{len(self.cfg['national']['regions'])}）")
 
     def export(self) -> None:
-        py = ["uv", "run", "--with", "pymupdf", "python"]
+        py = ["uv", "run", "--locked", "--group", "flood", "python"]
         c = PRE / "data/raw/nk09_webmap"
         c.mkdir(parents=True, exist_ok=True)
         self.sh("flood_kml", [*py, "tools/nk09_webmap/parse_kml.py"])
