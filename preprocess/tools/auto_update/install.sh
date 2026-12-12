@@ -21,4 +21,4 @@ cat > "$P" <<PL
 PL
 plutil -lint "$P"
 launchctl bootstrap "gui/$(id -u)" "$P"
-echo "登録した: 毎晩 0:10（$P）"
+echo "登録した: 毎晩 0:10（${P}）"

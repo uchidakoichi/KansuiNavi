@@ -208,3 +208,11 @@ npx wrangler pages deployment list --project-name=kansui    # Production のコ�
 - Service Worker の `cacheFirst` が、保存と間引き（全件の `keys()`）を終えてから応答を返していた（24枚の中央値 約350ms → 約65ms）
   → **先に返し、保存は `waitUntil`**。間引きはまとめて1回。`tests/sw.test.ts` で固定した
 ★sw.js の変更は、利用者が「新しいデータに更新」を押すか、アプリをすべて閉じて開き直すまで効かない。
+
+### N-12 launchd から bash を入口にすると、外付けディスクへ書けない（2026-12-13）
+bash・touch は `/Volumes/4TB` で `Operation not permitted`。uv（Python）を直接起動すると、その子の bash・cp・node も含めて書けた。
+→ 自動更新の入口は `launch.py`（bash にしない）。★手元の端末で動いても、launchd からの確認を省かない。
+
+### N-13 公開元が「200」で別の中身を返すことがある（2026-12-13・沖縄の Webマップ）
+沖縄の KML・一覧は HTTP 200 で HTML のページが返る。ステータスだけで成功とみなさない。
+→ 自動更新は中身（点の数・前の点が残っている割合）を見て、おかしければその局だけ前のデータのまま＋通知。
