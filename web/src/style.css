@@ -145,7 +145,8 @@ h1 { font-size: 1.1rem; margin: 0 0 4px; }
    左上の縮尺の下に置く（右上は拡大・縮小のボタン） */
 #map-over { position: absolute; z-index: 3; top: 36px; left: 10px; max-width: calc(100% - 64px);
   display: flex; flex-direction: column; align-items: flex-start; gap: 6px; pointer-events: none; }
-#pick-prompt { margin: 0; padding: 6px 12px; border-radius: 8px; background: #1c5f8f; color: #fff; font-size: .85rem; font-weight: 600; }
+/* 枠の下に出す（上に出すと「注意地点」の行が動いて押し間違える） */
+#pick-prompt { order: 2; margin: 0; padding: 6px 12px; border-radius: 8px; background: #1c5f8f; color: #fff; font-size: .85rem; font-weight: 600; }
 #map-summary { padding: 5px 10px; border-radius: 8px; background: rgba(255, 255, 255, .9); color: #14202c;
   border: 1px solid #14202c; font-size: .8rem; line-height: 1.5; box-shadow: 0 1px 4px rgba(0, 0, 0, .3); }
 #map-summary p { margin: 0; }
