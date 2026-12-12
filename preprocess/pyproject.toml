@@ -25,7 +25,7 @@ dependencies = [
     "requests",
     "pyyaml",
     "tqdm",
-    "pyrosm>=0.13.1",
+    "pyrosm>=0.29.1",
     "pyarrow>=25.0.1",
     # --- ★全国版で新たに要るもの ---
     # 国土地理院 最適化ベクトルタイル（.pbf）の復号。全国の幅員区分・
