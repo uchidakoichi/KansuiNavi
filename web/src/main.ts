@@ -719,14 +719,16 @@ function onWorker(ev: MessageEvent) {
   renderProfile(r);
   if (reveal) {
     reveal = false;
-    const over = $("map-over");
     handles.fitRoute(
       [r.geometry, r.baselineGeometry].filter(Boolean) as FeatureCollection[],
-      over.offsetTop + over.offsetHeight,
+      overlayBottom(),
     );
     scrollPanelTo($("params"));
   }
 }
+
+/** 地図の上に重ねた要点の下端（地図の上端からの px） */
+const overlayBottom = () => $("map-over").offsetTop + $("map-over").offsetHeight;
 
 /** 結果の要点を地図の上に重ねる（2026-12-12） */
 function showMapSummary(r: RouteResult, found: { count: number; meters: number }) {
@@ -834,7 +836,7 @@ function renderHazards(r: RouteResult): { count: number; meters: number } {
     b.onclick = () => {
       for (const o of el.querySelectorAll(".hzlist button")) o.classList.remove("on");
       b.classList.add("on");
-      handles.focusSegment(shown[Number(b.dataset.i)].lines);
+      handles.focusSegment(shown[Number(b.dataset.i)].lines, overlayBottom());
     };
   }
   return { count: all.length, meters: all.reduce((a, h) => a + h.toM - h.fromM, 0) };
