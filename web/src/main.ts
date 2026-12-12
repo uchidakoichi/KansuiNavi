@@ -109,7 +109,22 @@ function showDisclaimer(): Promise<void> {
 }
 
 // -----------------------------------------------------------------------------
+/** 地図の読み込み（スタイルと最初のタイル）が済んだら解決する。★地図は index.json より先に作るので、後から待てる形にする */
+let mapReady: Promise<void>;
+function startMap() {
+  handles = createMap("map", onMapClick, onMapError);
+  mapReady = new Promise((r) => void handles.map.once("load", () => r()));
+  void mapReady.then(() => {
+    mapLoaded = true;
+    drawCoverage();
+  });
+}
+
 async function boot() {
+  // ★同意が済んでいれば、index.json を待たずに地図を出し始める（同意の前には国土地理院へ通信しない）
+  const agreed = localStorage.getItem(AGREED) === "1";
+  if (agreed) startMap();
+
   // ★index.json を**同意画面より前**に読む（同じ配信元。外部への通信ではない）。
   //   NK-09 の免責は、データを配っているときだけ同意画面に入れるため（7回目のレビューの申し送り）
   const res = await fetch(dataUrl("index.json"));
@@ -119,21 +134,8 @@ async function boot() {
   if (rkCount) for (const el of document.querySelectorAll<HTMLElement>(".nk09")) el.hidden = false;
 
   await showDisclaimer();
-
-  // 地域の中心（区画の外接矩形から）
+  if (!agreed) startMap();
   const codes = Object.keys(index.meshes);
-  const boxes = codes.map(meshBbox);
-  const w = Math.min(...boxes.map((b) => b[0]));
-  const s = Math.min(...boxes.map((b) => b[1]));
-  const e = Math.max(...boxes.map((b) => b[2]));
-  const n = Math.max(...boxes.map((b) => b[3]));
-
-  handles = createMap("map", [(w + e) / 2, (s + n) / 2], onMapClick, onMapError);
-  handles.map.on("load", () => {
-    handles.fit([w, s, e, n]);
-    mapLoaded = true;
-    drawCoverage();
-  });
 
   worker = new Worker(new URL("./router.worker.ts", import.meta.url), { type: "module" });
   worker.onmessage = onWorker;
@@ -153,7 +155,7 @@ async function boot() {
     (navigator as Navigator & { standalone?: boolean }).standalone === true;
   if (standalone) $("a2hs").hidden = true;
   // ★NK-09: 道路冠水注意箇所（データを配っているときだけ。同意画面の文言は boot の先頭で出している）
-  if (rkCount) handles.map.on("load", () => void loadRoadKansui(handles.map, $("rk-list")));
+  if (rkCount) void mapReady.then(() => loadRoadKansui(handles.map, $("rk-list")));
   // F-09 ★地図とデータが出てから登録する（起動の邪魔をしない）
   registerServiceWorker($<HTMLButtonElement>("update"), $("swnote"));
   // ★対象の地域の一覧は長い（51 地域）。狭い画面でパネルを埋めないよう、1行の要約＋開くと一覧にする
@@ -617,6 +619,7 @@ function nudgeBusy() {
 }
 
 function onMapClick(lon: number, lat: number) {
+  if (!worker) return; // index.json を読み込み中（地図だけ先に出ている）
   if (busy) return nudgeBusy();
   const { slot, restart } = slotForTap(points, pick);
   applyPoints(setPoint(points, slot, { lon, lat, label: "地図で選んだ地点" }, restart));

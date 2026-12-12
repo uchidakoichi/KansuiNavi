@@ -121,7 +121,24 @@ async function trim(cacheName, limit, drop, keep = () => false) {
   //   起動できず、キャッシュ済みの区画があっても何もできなかった。
   const keys = (await c.keys()).filter((k) => !keep(k));
   if (keys.length <= limit) return;
-  for (const k of keys.slice(0, drop)) await c.delete(k);
+  for (const k of keys.slice(0, keys.length - limit + drop)) await c.delete(k);
+}
+
+/**
+ * 間引きを少し後に1回だけ行う。★件数を数える keys() は遅い（手元で 440件 38ms）ので、1枚ごとにやらない。
+ */
+const trimming = new Map();
+function trimLater(cacheName, ...args) {
+  if (!trimming.has(cacheName)) {
+    trimming.set(
+      cacheName,
+      new Promise((r) => setTimeout(r, 1500)).then(() => {
+        trimming.delete(cacheName);
+        return trim(cacheName, ...args);
+      }),
+    );
+  }
+  return trimming.get(cacheName);
 }
 
 /** 区画の間引きで消してはいけないもの（アプリの起動に要る） */
@@ -150,8 +167,13 @@ async function staleWhileRevalidate(req, cacheName) {
   return new Response("オフラインのため取得できません", { status: 504 });
 }
 
-/** 一度取れたら変わらないもの（内容ハッシュ付きの資産・区画・タイル）向け */
-async function cacheFirst(req, cacheName, onStore) {
+/**
+ * 一度取れたら変わらないもの（内容ハッシュ付きの資産・区画・タイル）向け。
+ * ★保存と間引きを待たずに返す（2026-12-12）。待っていたため、地図タイルが出るまでの時間が約5倍になっていた
+ *   （24枚の中央値: 約350ms。Service Worker を通さない安全ナビは約70ms）。
+ */
+async function cacheFirst(e, cacheName, onStore) {
+  const req = e.request;
   const c = await caches.open(cacheName);
   const hit = await c.match(req);
   if (hit) return hit;
@@ -162,8 +184,9 @@ async function cacheFirst(req, cacheName, onStore) {
     return new Response("オフラインのため取得できません", { status: 504 });
   }
   if (cacheable(res)) {
-    await c.put(req, res.clone());
-    if (onStore) await onStore();
+    // ★保存の失敗（容量切れなど）で、取れた応答を捨てない
+    const saved = c.put(req, res.clone()).then(() => onStore?.());
+    e.waitUntil(saved.catch((err) => console.warn("保存できませんでした", err)));
   }
   return res;
 }
@@ -209,7 +232,7 @@ self.addEventListener("fetch", (e) => {
     // ★住所の版の置き場所（addr/<版>/）も中身が変わらない（版を変えるときは置き場所ごと変える）。
     //   addr.json（今の版の名前）は下の staleWhileRevalidate
     if (url.pathname.includes("/data/mesh/") || url.pathname.includes("/data/addr/")) {
-      return e.respondWith(cacheFirst(req, DATA, () => trim(DATA, MESH_LIMIT, MESH_TRIM, isIndex)));
+      return e.respondWith(cacheFirst(e, DATA, () => trimLater(DATA, MESH_LIMIT, MESH_TRIM, isIndex)));
     }
     // ★`index.json` は毎回作り直されるので裏で取り直す。
     //   ここをキャッシュ優先にすると、**区画だけ新しく index が古い**状態になり、
@@ -225,12 +248,12 @@ self.addEventListener("fetch", (e) => {
       return e.respondWith(staleWhileRevalidate(req, SHELL));
     }
     // Vite が出す内容ハッシュ付きの資産は中身が変わらない
-    if (url.pathname.includes("/assets/")) return e.respondWith(cacheFirst(req, SHELL));
+    if (url.pathname.includes("/assets/")) return e.respondWith(cacheFirst(e, SHELL));
     return;
   }
 
   if (TILE_HOSTS.has(url.hostname)) {
-    e.respondWith(cacheFirst(req, TILES, () => trim(TILES, TILE_LIMIT, TILE_TRIM)));
+    e.respondWith(cacheFirst(e, TILES, () => trimLater(TILES, TILE_LIMIT, TILE_TRIM)));
     return;
   }
 });

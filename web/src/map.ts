@@ -295,22 +295,28 @@ export interface MapHandles {
    * ★初めて出すときに `url` を読む（使わない人には通信させない）。色は面の `color` 属性
    */
   setPolygonOverlay(id: string, url: string, attribution: string, on: boolean): void;
-  fit(bbox: [number, number, number, number]): void;
   /** 経路の全体が入るように合わせる。topPx: 左上に重ねた要点の下端まで（その下に経路を入れる） */
   fitRoute(lines: FeatureCollection[], topPx: number): void;
 }
 
+/**
+ * 最初に見せる範囲（配布している区画全体の外接矩形。index.json の meshes から 2026-12-12 に算出）。
+ * ★index.json を待たずに地図を出すため、ここに書く。見せ方だけに使い、範囲の判定には使わない（→ coverage.ts）
+ */
+const FIRST_BOUNDS: [number, number, number, number] = [122.875, 24, 145.875, 45.5834];
+
 export function createMap(
   container: string,
-  center: [number, number],
   onClick: (lon: number, lat: number) => void,
   onError?: (message: string) => void,
 ): MapHandles {
   const map = new MLMap({
     container,
     style: baseStyle(),
-    center,
-    zoom: 12,
+    // ★最初からこの範囲で開く。以前は拡大12で開いてから全体へ動かしていて、使わないタイルを
+    //   約84枚（最初の場所 36枚＋途中の拡大 48枚）読み終えるまで、見せたい地図が出なかった（2026-12-12）
+    bounds: FIRST_BOUNDS,
+    fitBoundsOptions: { padding: 60 },
     attributionControl: { compact: false },
   });
   map.addControl(new NavigationControl({ showCompass: false }), "top-right");
@@ -372,14 +378,6 @@ export function createMap(
         { padding: 80, maxZoom: 16, duration: 400 },
       );
     },
-    fit: (b) =>
-      map.fitBounds(
-        [
-          [b[0], b[1]],
-          [b[2], b[3]],
-        ],
-        { padding: 60, duration: 400 },
-      ),
     fitRoute: (fcs, topPx) => {
       let w = Infinity, s = Infinity, e = -Infinity, n = -Infinity;
       for (const f of fcs.flatMap((fc) => fc.features)) {
