@@ -154,18 +154,21 @@ def test_region_and_route_problems():
 
 def test_webmap_only_government_https(monkeypatch):
     assert W.allowed("https://www.cgr.mlit.go.jp/a.pdf")
-    for u in ("https://evil.example/www.mlit.go.jp/a.pdf", "https://mlit.go.jp.evil.example/a", "file:///etc/hosts", "https://evilmlit.go.jp/"):
+    for u in ("https://evil.example/www.mlit.go.jp/a.pdf", "https://mlit.go.jp.evil.example/a", "file:///etc/hosts", "https://evilmlit.go.jp/",
+              "https://evil.example\\@www.thr.mlit.go.jp/a", "https://www.thr.mlit.go.jp\\@evil.example/a",
+              "https://u:p@www.thr.mlit.go.jp/a", "https://www.thr.mlit.go.jp/a b"):
         assert not W.allowed(u), u
     monkeypatch.setattr(W.time, "sleep", lambda s: None)
     g, seen = W.Getter("t"), []
 
-    def resp(loc=None):
-        return type("R", (), {"status_code": 302 if loc else 200, "is_redirect": bool(loc),
+    def resp(url, loc=None):
+        return type("R", (), {"status_code": 302 if loc else 200, "is_redirect": bool(loc), "url": url,
                               "headers": {"Location": loc} if loc else {}})
 
-    plan = {"https://www.thr.mlit.go.jp/x": resp("https://evil.example/x"),
-            "https://www.thr.mlit.go.jp/a": resp("/b"), "https://www.thr.mlit.go.jp/b": resp(),
-            "https://www.thr.mlit.go.jp/c": resp("http://www.thr.mlit.go.jp/d")}
+    plan = {u: resp(u, loc) for u, loc in [("https://www.thr.mlit.go.jp/x", "https://evil.example/x"),
+                                          ("https://www.thr.mlit.go.jp/a", "/b"), ("https://www.thr.mlit.go.jp/b", None),
+                                          ("https://www.thr.mlit.go.jp/c", "http://www.thr.mlit.go.jp/d"),
+                                          ("https://www.thr.mlit.go.jp/e", "https://evil.example\\@www.thr.mlit.go.jp/f")]}
 
     def get(url, **k):
         assert k["allow_redirects"] is False
@@ -178,6 +181,9 @@ def test_webmap_only_government_https(monkeypatch):
     assert g.get("https://www.thr.mlit.go.jp/a").status_code == 200  # 同じサイトの中の転送は追う
     with pytest.raises(RuntimeError):
         g.get("https://www.thr.mlit.go.jp/c")  # http への転送は断る
+    with pytest.raises(RuntimeError):
+        g.get("https://www.thr.mlit.go.jp/e")  # 読み方で別のホストになる転送先は断る
+    assert "https://evil.example\\@www.thr.mlit.go.jp/f" not in seen
 
 
 def test_webmap_stay_share():

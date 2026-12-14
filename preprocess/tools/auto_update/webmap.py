@@ -16,6 +16,8 @@ from pathlib import Path
 from urllib.parse import urljoin, urlsplit
 
 import requests
+from urllib3.exceptions import LocationParseError
+from urllib3.util import parse_url
 
 SLEEP = 1.0
 #: 前より減ってよい割合（これを超えて減ったら、その局は前のまま）★自主基準
@@ -27,9 +29,20 @@ MAX_REDIRECTS = 5
 
 
 def allowed(url: str) -> bool:
-    """公開元は国の機関のサイトだけ（一覧ページに混ざった別のサイトへのリンクを取りに行かない・配らない）"""
-    h = (urlsplit(url).hostname or "").lower()
-    return urlsplit(url).scheme in ("http", "https") and h.endswith((".mlit.go.jp", ".ogb.go.jp"))
+    """公開元は国の機関のサイトだけ（一覧ページに混ざった別のサイトへのリンクを取りに行かない・配らない）
+
+    ★2つの読み方（urllib と、実際に取りに行く requests が使う urllib3）でホストが一致するときだけ通す。
+      `\\` や `@`（利用者名）が入ると読み方が食い違い、検査と通信で別のホストになりうる（2026-12-14 の点検）。
+    """
+    if any(c in url for c in "\\@") or any(ord(c) < 33 for c in url):
+        return False
+    try:
+        a, b = urlsplit(url), parse_url(url)
+    except (ValueError, LocationParseError):
+        return False
+    h = (a.hostname or "").lower()
+    return (a.scheme in ("http", "https") and (b.host or "").lower() == h
+            and h.endswith((".mlit.go.jp", ".ogb.go.jp")))
 
 
 def secure(url: str) -> str:
@@ -107,6 +120,8 @@ class Getter:
         for _ in range(MAX_REDIRECTS + 1):
             r = self.s.get(url, headers=h, timeout=60, allow_redirects=False)
             if not r.is_redirect:
+                if not (allowed(r.url) and r.url.startswith("https://")):  # 念のため、取りに行った先も確かめる
+                    raise RuntimeError(f"公開元のサイトではない: {r.url}")
                 return r
             nxt = urljoin(url, r.headers.get("Location", ""))
             if not (allowed(nxt) and nxt.startswith("https://")):
