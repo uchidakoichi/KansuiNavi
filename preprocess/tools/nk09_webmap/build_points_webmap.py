@@ -55,7 +55,9 @@ def main() -> int:
         """その局のデータを取った日（inventory の fetched。無ければ最初の取得日）"""
         y, m, d = (int(x) for x in inv.get(bureau, {}).get("fetched", "2026-10-03").split("-"))
         return f"{y}年{m}月{d}日 取得"
-    url_of = {Path(u).name: u for v in inv.values() for u in v.get("pdfs", [])}
+    # ★リンクは https で配る（前の一覧に http のまま残っている局がある。国のサイトは http を https へ転送する）
+    url_of = {Path(u).name: "https://" + u[7:] if u.startswith("http://") else u
+              for v in inv.values() for u in v.get("pdfs", [])}
     M, by_muni = LP.load_places()
     df = pd.DataFrame(kml)
     df["muni_at"], _ = municipalities(cfg, df)

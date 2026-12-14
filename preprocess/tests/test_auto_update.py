@@ -159,13 +159,25 @@ def test_webmap_only_government_https(monkeypatch):
     monkeypatch.setattr(W.time, "sleep", lambda s: None)
     g, seen = W.Getter("t"), []
 
+    def resp(loc=None):
+        return type("R", (), {"status_code": 302 if loc else 200, "is_redirect": bool(loc),
+                              "headers": {"Location": loc} if loc else {}})
+
+    plan = {"https://www.thr.mlit.go.jp/x": resp("https://evil.example/x"),
+            "https://www.thr.mlit.go.jp/a": resp("/b"), "https://www.thr.mlit.go.jp/b": resp(),
+            "https://www.thr.mlit.go.jp/c": resp("http://www.thr.mlit.go.jp/d")}
+
     def get(url, **k):
+        assert k["allow_redirects"] is False
         seen.append(url)
-        return type("R", (), {"url": "https://evil.example/x", "status_code": 200})
+        return plan[url]
     g.s.get = get
     with pytest.raises(RuntimeError):
         g.get("http://www.thr.mlit.go.jp/x")  # https に直して取り、転送先が別のサイトなら断る
-    assert seen == ["https://www.thr.mlit.go.jp/x"]
+    assert seen == ["https://www.thr.mlit.go.jp/x"]  # ★別のサイトへは取りに行かない
+    assert g.get("https://www.thr.mlit.go.jp/a").status_code == 200  # 同じサイトの中の転送は追う
+    with pytest.raises(RuntimeError):
+        g.get("https://www.thr.mlit.go.jp/c")  # http への転送は断る
 
 
 def test_webmap_stay_share():
@@ -173,3 +185,13 @@ def test_webmap_stay_share():
     old = one % b"139.1000" + one % b"140.5000"
     assert W.stay_share(old, old) == 1
     assert W.stay_share(old, one % b"139.1005" + one % b"141.0") == 0.5
+    assert W.stay_share(old + one % b"-", old) == 1  # 壊れた数で止まらない
+
+
+def test_kansui_links_must_be_government_https():
+    item = {"tier": "confirmed", "id": "a", "src": {"url": "https://www.thr.mlit.go.jp/a.pdf"}}
+    ok = {"items": [item] * 10}
+    assert V.kansui_problems(ok, ok) == []
+    for url in ("http://www.thr.mlit.go.jp/a.pdf", "https://evil.example/a.pdf"):
+        bad = {"items": [item] * 9 + [{**item, "id": "b", "src": {"url": url}}]}
+        assert any("https ではない" in p for p in V.kansui_problems(ok, bad)), url

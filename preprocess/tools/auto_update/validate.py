@@ -104,8 +104,8 @@ def places_problems(old: dict, new: dict) -> list[str]:
 
 def kansui_problems(old: dict, new: dict) -> list[str]:
     a, b = (Counter(x["tier"] for x in d["items"]) for d in (old, new))
-    bad = [x["id"] for x in new["items"] if x["src"].get("url") and not allowed(x["src"]["url"])]
-    return ([f"説明表のリンクが国の機関のサイトではない: {bad[:3]}"] if bad else []) + (ratio_ng("冠水想定箇所（全部）", sum(a.values()), sum(b.values()), 0.95, 1.2)
+    bad = [x["id"] for x in new["items"] if x["src"].get("url") and not (allowed(x["src"]["url"]) and x["src"]["url"].startswith("https://"))]
+    return ([f"説明表のリンクが国の機関のサイトの https ではない: {bad[:3]}"] if bad else []) + (ratio_ng("冠水想定箇所（全部）", sum(a.values()), sum(b.values()), 0.95, 1.2)
             + ratio_ng("冠水想定箇所（確定）", a["confirmed"], b["confirmed"], 0.93, 1.2))
 
 
