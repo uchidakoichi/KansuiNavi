@@ -22,6 +22,8 @@ SLEEP = 1.0
 MAX_DROP = 0.2
 #: 前にあった点のうち、同じ場所（約100m）に残っているべき割合 ★自主基準
 MIN_STAY = 0.7
+#: 追う転送の回数の上限
+MAX_REDIRECTS = 5
 
 
 def allowed(url: str) -> bool:
@@ -37,8 +39,13 @@ def secure(url: str) -> str:
 def stay_share(old: bytes, new: bytes) -> float:
     """前の点のうち、新しい KML でも約100m以内の升目に残っている割合"""
     def pts(b):
-        return [(round(float(x), 3), round(float(y), 3))
-                for x, y in re.findall(rb"<coordinates>\s*([-\d.]+),([-\d.]+)", b)]
+        out = []
+        for x, y in re.findall(rb"<coordinates>\s*([-\d.]+),([-\d.]+)", b):
+            try:
+                out.append((round(float(x), 3), round(float(y), 3)))
+            except ValueError:  # 壊れた数（"-" だけなど）は数えない。中身がおかしければ点の数の検査で落ちる
+                pass
+        return out
     a, b = pts(old), {(round(x + i / 1000, 3), round(y + j / 1000, 3))
                       for x, y in pts(new) for i in (-1, 0, 1) for j in (-1, 0, 1)}
     return sum(p in b for p in a) / len(a) if a else 1.0
@@ -80,7 +87,8 @@ class Getter:
         self.s.headers["User-Agent"] = ua
 
     def get(self, url: str, since: float | None = None) -> requests.Response:
-        """★https だけ（無人で公開するので、途中で書き換えられうる http は使わない）。転送先も確かめる"""
+        """★https だけ（無人で公開するので、途中で書き換えられうる http は使わない）。
+        ★転送は自動で追わず、1回ごとに行き先を確かめてから追う（国の機関のサイトの外へは取りに行かない）"""
         url = secure(url)
         if not allowed(url):
             raise RuntimeError(f"公開元のサイトではない: {url}")
@@ -88,14 +96,23 @@ class Getter:
         for i in range(3):
             time.sleep(SLEEP * (1 if i == 0 else 10 * i))
             try:
-                r = self.s.get(url, headers=h, timeout=60)
+                r = self._follow(url, h)
             except requests.RequestException:
                 continue
-            if not (allowed(r.url) and r.url.startswith("https://")):
-                raise RuntimeError(f"別のサイトへ転送された: {url} → {r.url}")
             if r.status_code < 500:
                 return r
         raise RuntimeError(f"取得できない: {url}")
+
+    def _follow(self, url: str, h: dict) -> requests.Response:
+        for _ in range(MAX_REDIRECTS + 1):
+            r = self.s.get(url, headers=h, timeout=60, allow_redirects=False)
+            if not r.is_redirect:
+                return r
+            nxt = urljoin(url, r.headers.get("Location", ""))
+            if not (allowed(nxt) and nxt.startswith("https://")):
+                raise RuntimeError(f"別のサイトへ転送された: {url} → {nxt}")
+            url = nxt
+        raise RuntimeError(f"転送が多すぎる: {url}")
 
 
 def _save(dst: Path, r: requests.Response) -> None:
